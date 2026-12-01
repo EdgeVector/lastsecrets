@@ -22,7 +22,8 @@ env:
 jobs:
   compare:
     name: Actual CLI fresh-home latency
-    runs-on: ubuntu-24.04
+    # LastDB releases only the Apple silicon nightly (EdgeVector/lastdb #1985).
+    runs-on: macos-15
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -37,7 +38,7 @@ jobs:
           persist-credentials: false
       - name: Fetch and verify the latest lastdb nightly
         id: lastdb
-        uses: EdgeVector/.github/lastdb-node@9e14e0a569c77c7e7229ff9b6e00664c597ccabe
+        uses: EdgeVector/.github/lastdb-node@52abc7a93c834d25217ee1b36479fa9a74ec280b
         with:
           start: "false"
       - name: Name the one daemon for both arms
@@ -97,8 +98,8 @@ jobs:
             bun build src/cli.ts --compile --outfile "$RUNNER_TEMP/lastsecrets-binaries/$label"
           done
           cd "$RUNNER_TEMP/lastsecrets-binaries"
-          sha256sum daemon before-daemon baseline candidate > SHA256SUMS
-          sha256sum --check SHA256SUMS
+          shasum -a 256 daemon before-daemon baseline candidate > SHA256SUMS
+          shasum -a 256 --check SHA256SUMS
       - name: Compare normal app operations on fresh homes
         id: operations
         env:
@@ -150,7 +151,7 @@ jobs:
           python3 lastdb/scripts/benchmarks/artifact.py \
             --output "$RUNNER_TEMP/measurement-receipt"
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > "$RUNNER_TEMP/measurement.zip"
-          printf '%s  %s\n' "${ARTIFACT_SHA256#sha256:}" "$RUNNER_TEMP/measurement.zip" | sha256sum --check
+          printf '%s  %s\n' "${ARTIFACT_SHA256#sha256:}" "$RUNNER_TEMP/measurement.zip" | shasum -a 256 --check
           unzip -t "$RUNNER_TEMP/measurement.zip" > /dev/null
   benchmark-complete:
     if: ${{ always() }}

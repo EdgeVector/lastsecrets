@@ -199,6 +199,7 @@
     "post_install": [],
     "requires": []
   },
+  "dependencies": [],
   "access": {
     "read": [
       "lastsecrets/LastSecret",
