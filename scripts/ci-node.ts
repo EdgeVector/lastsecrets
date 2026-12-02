@@ -1,0 +1,27 @@
+#!/usr/bin/env bun
+// CI helper for scripts/schema-values-latency.py. It reaches the node only through the SDK.
+//   ci-node.ts version          the node's API version and build (run on the owner socket)
+//   ci-node.ts schemas          the app-owned schemas the node lists, as JSON (run on the owner socket)
+//   ci-node.ts read             stdin: a JSON list of read items; stdout: the SDK results
+//   ci-node.ts write            stdin: a JSON list of mutations; stdout: the SDK write result
+// Run it under `lastdb dev exec`, which sets the socket and the app id. The SDK finds the socket.
+import { connect, type ReadItem, type WriteItem } from "@lastdb/app-sdk";
+
+const [op] = process.argv.slice(2);
+const client = await connect({ appId: "lastsecrets", requireApiVersion: 0, timeoutMs: 60_000 });
+const stdinJson = async (): Promise<unknown> => JSON.parse(await Bun.stdin.text());
+
+if (op === "version") {
+  const version = await client.version();
+  console.log(JSON.stringify({ api_version: version.apiVersion, build: version.build }));
+} else if (op === "schemas") {
+  const owned = (await client.listSchemas()).filter((schema) => schema.ownerAppId === "lastsecrets");
+  console.log(JSON.stringify(owned.map((schema) => schema.name).sort()));
+} else if (op === "read") {
+  console.log(JSON.stringify(await client.read(await stdinJson() as ReadItem[])));
+} else if (op === "write") {
+  console.log(JSON.stringify(await client.write(await stdinJson() as WriteItem[])));
+} else {
+  console.error("usage: ci-node.ts version|schemas|read|write");
+  process.exit(2);
+}

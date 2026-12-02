@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""Hosted-CI latency for the actual CLI. Each app version starts on its own fresh home.
+"""Hosted-CI latency for the actual CLI. Each app version runs on its own fresh `lastdb dev` node.
 
-Old app vs new app: both arms run the same latest lastdb nightly daemon.
+Old app vs new app: both arms run the same latest lastdb nightly. Each arm is one `lastdb dev` session
+(one node holds one version of an app). The script reaches a node only through the `lastdb` command and
+the SDK (scripts/ci-node.ts): it builds no socket path and calls no raw route.
 """
 import argparse
 import hashlib
@@ -11,9 +13,9 @@ import os
 from pathlib import Path
 import re
 import resource
+import stat
 import statistics
 import subprocess
-import sys
 import time
 
 OPERATIONS = ("get", "create", "update", "list", "search", "admin_slice")
@@ -69,32 +71,19 @@ def slug(index):
     return f"ci-record-{index:06d}"
 
 
-def cli_environment(node, config):
-    environment = {name: item for name, item in os.environ.items()
-                   if not name.startswith(("LASTDB", "FOLD", "LASTSECRETS", "SENTRY", "OBS_", "OTEL_"))
-                   and name not in ("GH_TOKEN", "GITHUB_TOKEN", "ANTHROPIC_API_KEY")}
-    environment.update(LASTSECRETS_CONFIG=str(config), LASTSECRETS_SOCKET_PATH=str(node.socket),
-                       LASTDB_SUPPRESS_RECOVERY_PHRASE="1")
-    return environment
-
-
 def command(binary, node, config, verb, *arguments, payload=None, allow_failure=False, operation=None):
     if operation is not None:
-        from process_counters import read_counters
-        before = read_counters(node.process.pid)
         cpu_before = resource.getrusage(resource.RUSAGE_CHILDREN)
     started = time.perf_counter_ns()
     result = subprocess.run([str(binary), verb, *arguments, "--config", str(config)],
                             input=payload, text=True, capture_output=True,
-                            env=cli_environment(node, config), timeout=120)
+                            env=node.cli_environment(config), timeout=120)
     elapsed = (time.perf_counter_ns() - started) / 1e6
     if operation is not None:
         cpu_after = resource.getrusage(resource.RUSAGE_CHILDREN)
-        after = read_counters(node.process.pid)
         observation = {"operation": operation, "elapsed_ms": elapsed,
             "waited_child_cpu_ms": 1000 * (cpu_after.ru_utime + cpu_after.ru_stime
-                - cpu_before.ru_utime - cpu_before.ru_stime),
-            "daemon_and_host": {"before": before, "after": after}}
+                - cpu_before.ru_utime - cpu_before.ru_stime)}
         # No arguments, output, or generated value bytes enter this file.
         with (config.parent / "cli-observations.jsonl").open("a") as stream:
             stream.write(json.dumps(observation, sort_keys=True) + "\n")
@@ -135,8 +124,7 @@ def schemas(config):
 
 
 def read_records(node, reads):
-    reply = node.call("/v1/read", {"reads": reads})[0]
-    results = reply.get("results")
+    results = node.read(reads)
     require(isinstance(results, list) and len(results) == len(reads), "The known-key read batch is incomplete")
     for read, result in zip(reads, results):
         require(isinstance(result, dict) and not result.get("error")
@@ -228,111 +216,169 @@ def move_to_root(node, config, slugs):
             mutations.append(mutation(key, "update", kept))
     require(sorted(entry["slug"] for entry in moved) == sorted(wanted), "A selected summary entry is absent")
     mutations.append(mutation(SUMMARY_ROOT, "create", sorted(moved, key=lambda entry: entry["slug"])))
-    written = node.call("/v1/write", {"mutations": mutations})[0]
+    written = node.write(mutations)
     revisions = written.get("revisions")
-    require(written.get("written") == len(mutations) and isinstance(revisions, list)
+    require(written.get("status") == "applied" and written.get("written") == len(mutations) and isinstance(revisions, list)
             and len(revisions) == len(mutations)
             and all(isinstance(revision, str) and re.fullmatch(r"[a-f0-9]{64}", revision) for revision in revisions),
             "The root summary setup was not acknowledged")
 
 
 def require_cloud_off(node, output, phase):
-    # Nightly 3484b912 removed POST /api/sync/byte-backup-v2. GET /api/status
-    # still reports whether this home is on cloud sync: no saved connection,
-    # no accepted-write capture, and no per-database progress.
-    reply = node.call("/api/status")[0]
-    reported = reply.get("status") if isinstance(reply, dict) else None
-    cloud = reported.get("cloud_sync") if isinstance(reported, dict) else None
-    fields = ("connected", "environment", "captures_accepted", "payment_hold", "last_error", "databases")
+    # `lastdb status --json` reports whether this home is on cloud sync: no saved connection, no environment,
+    # no payment hold, no error. A `lastdb dev` node syncs through the local relay of its session, which holds
+    # the accepted-write captures and the per-database progress of that relay only.
+    cloud = node.status().get("cloud_sync")
+    fields = ("connected", "environment", "captures_accepted", "payment_hold", "last_error")
     require(isinstance(cloud, dict) and cloud.get("connected") is False and cloud.get("environment") is None
-            and cloud.get("captures_accepted") is False and cloud.get("payment_hold") is False
-            and cloud.get("last_error") is None and cloud.get("databases") == {},
+            and cloud.get("payment_hold") is False and cloud.get("last_error") is None,
             "The generated comparison node must keep cloud backup off")
     save(output / f"cloud-off-{phase}.json", {key: cloud.get(key) for key in fields})
 
 
-def finish_setup(node, output, cleanup):
+def validate_cleanup(receipt):
+    """The scoped completion receipt of `lastdb admin storage cleanup --wait --json`."""
+    if (receipt.get("phase") != "complete" or receipt.get("complete") is not True
+            or receipt.get("scope") != "already_deleted_records_in_active_main_and_cas_stores"
+            or receipt.get("backup_copies_excluded") is not True
+            or receipt.get("live_cas_orphan_repair_included") is not False
+            or receipt.get("last_error") is not None):
+        raise RuntimeError("cleanup lacks a scoped completion receipt")
+    for name in ("main", "cas"):
+        state = receipt[name]
+        if state["tiered_runs"] or state["merging_runs"] or state["held_retired_bytes"]:
+            raise RuntimeError(f"cleanup completed with unfinished {name} work")
+        for measure in ("frontier", "generation"):
+            key = name + "_" + measure
+            if receipt["completed_through"][key] < receipt["target"][key]:
+                raise RuntimeError(f"cleanup did not cover its {name} target")
+    if not receipt.get("request_id") or receipt.get("completed_at") is None:
+        raise RuntimeError("cleanup lacks a durable request identity or completion time")
+
+
+def finish_setup(node, output):
     # Setup reclamation is a one-time cost, outside the steady-state requests.
-    flushed = node.call("/api/db/flush", {})[0]
-    require(flushed.get("durable") is True, "The app setup lacks a durable flush")
-    save(output / "setup-cleanup.json", cleanup.request_and_wait(node))
+    # A write answers after its record is on disk, so there is no separate flush.
+    receipt = node.cleanup()
+    validate_cleanup(receipt)
+    save(output / "setup-cleanup.json", receipt)
 
 
-def nightly_node(Node):
-    """The benchmark Node, started on a nightly release daemon.
+class Node:
+    """One `lastdb dev` session with one owner node. The only way in is the `lastdb` command and the SDK."""
 
-    The helper requires the `bench-<revision>` version of a CI build. A nightly
-    reports `<core>-nightly.<date>.g<oid9>` instead, so this start checks that
-    the daemon reports the nightly source revision.
-    """
-    class NightlyNode(Node):
-        def start(self):
-            try:
-                super().start()
-            except RuntimeError as error:
-                # Valid only without workers: start() skips its worker check after this error.
-                if ("differs from the selected revision" not in str(error)
-                        or self.process is None or self.process.poll() is not None):
-                    raise
-            version = json.dumps(json.loads((self.output / "version.json").read_text()))
-            require("-nightly." in version and f".g{self.revision[:9]}" in version,
-                    "The actual daemon version is not the nightly of the selected revision")
-    return NightlyNode
+    def __init__(self, session, source, output):
+        self.session, self.source, self.output = session, Path(source), output
+        self.helper = str(Path(__file__).resolve().parent / "ci-node.ts")
+        self.home = None
+        self.app_env = None
+
+    def dev(self, *arguments, payload=None, quiet=False):
+        result = subprocess.run(["lastdb", "dev", "--session", self.session, *arguments], input=payload,
+                                text=True, capture_output=True, timeout=600)
+        # A `lastdb dev` reason names a state or a path, never a value. A command it runs may print one.
+        require(result.returncode == 0,
+                f"lastdb dev {arguments[0]} failed" + ("" if quiet else f": {result.stderr.strip()[:300]}"))
+        return result.stdout
+
+    def refresh(self):
+        """The environment `lastdb dev exec` gives its command, as the part that differs from ours."""
+        lines = self.dev("exec", "--as-app", "lastsecrets", "owner", "--", "env", quiet=True).splitlines()
+        pairs = [line.split("=", 1) for line in lines if "=" in line]
+        self.app_env = {name: item for name, item in pairs if os.environ.get(name) != item}
+        status = json.loads(self.dev("status", "--json"))
+        self.home = Path(status["nodes"][0]["home"])
+        require(status["nodes"][0].get("ready") is True, "The node is not ready")
+
+    def start(self):
+        self.dev("up", "--json")
+        self.dev("install", "owner", str(self.source))
+        self.refresh()
+
+    def restart(self):
+        self.dev("stop", "owner")
+        self.dev("start", "owner")
+        self.refresh()
+
+    def close(self):
+        self.dev("down", "--delete")
+
+    def cli_environment(self, config):
+        environment = {name: item for name, item in os.environ.items()
+                       if not name.startswith(("LASTDB", "FOLD", "LASTSECRETS", "SENTRY", "OBS_", "OTEL_"))
+                       and name not in ("GH_TOKEN", "GITHUB_TOKEN", "ANTHROPIC_API_KEY")}
+        environment.update(self.app_env)
+        environment.update(LASTSECRETS_CONFIG=str(config))
+        return environment
+
+    def helper_call(self, operation, payload=None, owner=False):
+        scope = () if owner else ("--as-app", "lastsecrets")
+        output = self.dev("exec", *scope, "owner", "--", "bun", self.helper, operation,
+                          payload=None if payload is None else json.dumps(payload), quiet=True)
+        return json.loads(output)
+
+    def read(self, reads):
+        return self.helper_call("read", reads)
+
+    def write(self, mutations):
+        return self.helper_call("write", mutations)
+
+    def version(self):
+        return self.helper_call("version", owner=True)
+
+    def owned_schemas(self):
+        return self.helper_call("schemas", owner=True)
+
+    def status(self):
+        return json.loads(self.dev("exec", "owner", "--", "lastdb", "status", "--json", quiet=True))
+
+    def cleanup(self):
+        return json.loads(self.dev("exec", "owner", "--", "lastdb", "admin", "storage", "cleanup", "--wait", "--json",
+                                   quiet=True))
+
+    def disk_breakdown(self):
+        """Allocated and apparent bytes of this session's node home, with a bounded walk."""
+        stack, entries, deadline = [(self.home, 0)], 0, time.monotonic() + 15
+        allocated = apparent = 0
+        while stack:
+            parent, depth = stack.pop()
+            require(depth <= 12 and time.monotonic() <= deadline, "The owned-home size check exceeded its bound")
+            for path in parent.iterdir():
+                entries += 1
+                require(entries <= 1_000_000, "The owned-home size check exceeded its bound")
+                try:
+                    info = path.lstat()
+                except FileNotFoundError:
+                    continue
+                if stat.S_ISDIR(info.st_mode):
+                    stack.append((path, depth + 1))
+                elif stat.S_ISREG(info.st_mode):
+                    allocated += info.st_blocks * 512
+                    apparent += info.st_size
+        return {"whole_home": {"allocated_bytes": allocated, "apparent_bytes": apparent}}
 
 
-def node_api_version(node):
-    version = node.call("/api/version")[0]
-    return (version.get("data") or version).get("api_version", 0)
-
-
-def place_app_schemas(node):
-    """Place every manifest schema on the owner socket, the way the installer does.
-
-    The candidate no longer declares schemas. POST /api/apps/declare-schema takes
-    one schema. Retention, when present, sits beside schema. These schemas have none.
-    """
-    manifest_path = Path(__file__).resolve().parent.parent / "lastdb-app.json"
-    manifest = json.loads(manifest_path.read_text())
-    schemas = manifest.get("schemas")
-    require(isinstance(schemas, list) and len(schemas) > 0, "lastdb-app.json has no schemas to place")
-    for schema in schemas:
-        require(isinstance(schema, dict) and isinstance(schema.get("name"), str), "A manifest schema is not an object")
-        body = {"app_id": "lastsecrets", "schema": schema}
-        if "retention" in schema:
-            placed = dict(schema)
-            body["retention"] = placed.pop("retention")
-            body["schema"] = placed
-        reply = node.call("/api/apps/declare-schema", body)[0]
-        require(isinstance(reply, dict), f"Schema placement for {schema.get('name')} did not return an object")
-
-
-def arm(args, Node, cleanup, label, pair):
+def arm(args, label, pair):
     output = args.output / f"pair-{pair}-{label}"
     output.mkdir(mode=0o700)
     candidate = label == "candidate"
     binary = args.candidate if candidate else args.baseline
-    daemon, revision, tag = ((args.daemon, args.daemon_revision, args.daemon_tag) if candidate
-                             else (args.before_daemon, args.before_revision, args.before_tag))
-    node = Node(daemon, revision, output, temporary_directory=Path(os.environ["RUNNER_TEMP"]).resolve(),
-                environment={"LASTDB_SELF_METRICS_TO_DB":"false",
-                    "LASTDB_BYTE_BACKUP_V2_ENABLED":"false", "LASTDB_TTL_SWEEP":"0"})
+    node = Node(f"pair{pair}-{label}", args.candidate_source if candidate else args.baseline_source, output)
     config = output / "config.json"
     expected = {slug(index): value(index) for index in range(args.records)}
     removed = [slug(index) for index in range(args.records * 2 - 8, args.records * 2)]
     samples = {operation: [] for operation in OPERATIONS}
     try:
+        # A fresh session, then this arm's own checkout installed on it: the installer places the manifest
+        # schemas and the grant, so the app declares nothing. No arm changes an old home.
         node.start()
-        # The marker exists after the first start. Record the observed home format and API.
-        home = {"format": node.home_format(), "api_version": node_api_version(node)}
-        save(output / "home-format.json", home)
+        # Record the observed node build and API.
+        version = node.version()
+        home = {"build": version["build"], "api_version": version["api_version"]}
+        save(output / "node-version.json", home)
         require(home["api_version"] >= 40, "The hosted operation requires the API 40 batched record contract")
         require_cloud_off(node, output, "before-setup")
-        # Each arm sets up its own fresh home. No arm changes an old home.
-        # The app no longer declares its schemas (lastsecrets#33), and the baseline
-        # is now such an app too. Place them on the owner socket for both arms
-        # before the first init, the way the installer does.
-        place_app_schemas(node)
-        command(binary, node, config, "init", "--socket", str(node.socket))
+        command(binary, node, config, "init")
         # Individual CLI calls define the latency workload. Verification batches all known keys.
         for index in range(args.records):
             put(binary, node, config, index)
@@ -340,23 +386,21 @@ def arm(args, Node, cleanup, label, pair):
         before = snapshot(node, config, expected)
         save(output / "before-records.json", before)
         require_cloud_off(node, output, "after-setup")
-        finish_setup(node, output, cleanup)
-        node.stop()
-        node.start()
+        finish_setup(node, output)
+        node.restart()
         require_cloud_off(node, output, "before-measure")
         # Read known values first; a repeated init must not hide a reopen failure.
         after = snapshot(node, config, expected)
         require(before == after, "Reopen changed a value or the record metadata")
         save(output / "after-records.json", after)
         if candidate:
-            command(binary, node, config, "init", "--socket", str(node.socket))
+            command(binary, node, config, "init")
             current = json.loads(config.read_text())
             require(all(current[name] == original_config[name] for name in ("schemaHash", "indexSchemaHash")),
                     "Repeated setup changed a saved definition identity")
             require(snapshot(node, config, expected) == before, "Repeated setup changed a value or the record metadata")
-            owned = [schema for schema in node.call("/api/schemas")[0]["schemas"] if schema.get("owner_app_id") == "lastsecrets"]
-            require(len(owned) == 2 and home["api_version"] >= 29, "The actual app does not own exactly two schemas")
-            require(all(not schema.get("alternate_keys") for schema in owned), "Different record types became alternate keys")
+            require(node.owned_schemas() == ["lastsecrets/LastSecret", "lastsecrets/LastSecretIndex"],
+                    "The actual app does not own exactly its two schemas")
         for index in range(args.records):
             result, elapsed = command(binary, node, config, "get", slug(index), operation="get")
             require(result.stdout.rstrip("\n") == expected[slug(index)], "The actual app returned a different value")
@@ -394,8 +438,7 @@ def arm(args, Node, cleanup, label, pair):
         if candidate:
             require(final["summary-root"] == [], "The delete left an entry in the root row")
         require_cloud_off(node, output, "after-measure")
-        node.stop()
-        node.start()
+        node.restart()
         require_cloud_off(node, output, "after-reopen")
         require(snapshot(node, config, expected, removed) == final, "Reopen changed the final records")
         observations = [json.loads(line) for line in (output / "cli-observations.jsonl").read_text().splitlines()]
@@ -404,8 +447,8 @@ def arm(args, Node, cleanup, label, pair):
             for operation in OPERATIONS), "The CLI observations do not match every timed sample")
         result = {"label":label,"pair":pair,"samples_ms":samples,"seed_records":args.records,"value_bytes":4096,
                   "remaining":len(expected),"unchanged_seed_records":len(before) - 1,"repeat_setup":candidate,
-                  "daemon_revision":revision,"daemon_tag":tag,
-                  "home_format":home["format"],"api_version":home["api_version"],"fresh_home":True,
+                  "nightly_revision":args.nightly_revision,"nightly_tag":args.nightly_tag,
+                  "node_build":home["build"],"api_version":home["api_version"],"fresh_home":True,
                   "reopen":True,"batch_delete":True,"disk":node.disk_breakdown(),
                   "cli_observations": {"count":len(observations),"sha256":hashlib.sha256(
                       (output / "cli-observations.jsonl").read_bytes()).hexdigest()}}
@@ -416,16 +459,15 @@ def arm(args, Node, cleanup, label, pair):
 
 
 def render(args, summary):
-    observed = sorted({(item["home_format"], item["api_version"]) for item in summary["arms"]}, key=str)
+    observed = sorted({(item["node_build"], item["api_version"]) for item in summary["arms"]}, key=str)
     lines = ["## LastSecrets fresh-home CLI latency", "",
-             f"Before app `{args.baseline_revision}` uses `{args.before_tag}` (`{args.before_revision}`). "
-             f"After app `{args.candidate_revision}` uses `{args.daemon_tag}` (`{args.daemon_revision}`).",
-             ("The comparison measures the app change only." if args.before_revision == args.daemon_revision else
-              "This comparison measures the app and daemon release transition together."),
-             "Observed home format and API: " + ", ".join(f"format {home} / API {api}" for home, api in observed) + ".",
+             f"Before app `{args.baseline_revision}` and after app `{args.candidate_revision}` "
+             f"both run on `{args.nightly_tag}` (`{args.nightly_revision}`), each on its own `lastdb dev` node.",
+             "The comparison measures the app change only.",
+             "Observed node build and API: " + ", ".join(f"{build} / API {api}" for build, api in observed) + ".",
              f"Two balanced AB/BA pairs use {args.records} seed records and 4096 bytes per value, plus equal timed creates.",
              f"Each operation retains {args.records} actual CLI samples per arm.",
-             "Each arm creates its own fresh home. No arm changes an old home.",
+             "Each arm creates its own fresh node and home, installs its own checkout on it, and runs as that installed app on the app socket. No arm changes an old home.",
              "Field values, record metadata, and metadata membership remain equal across reopen.",
              "This app also repeats setup. Before its timed updates, 12 metadata entries move to the root summary row.",
              "Four timed updates must move their entries back to bucket rows. The delete must remove the other eight from the root row.",
@@ -452,18 +494,16 @@ def render(args, summary):
             samples = sorted(arm["samples_ms"][operation])
             lines.append(f"| {arm['label']} / pair {arm['pair']} | {operation} | "
                 f"{samples[math.ceil(len(samples)*.95)-1]:.3f} | {samples[-1]:.3f} | {sum(item>100 for item in samples)} |")
-    lines.extend(["", "Each timed CLI call retains child CPU time and bounded daemon/host counter observations.",
-        "Counter reads occur before the timer and after its end. They change gaps between calls equally for both sources.",
-        "This recipe is a separate experiment from earlier runs without counters. No earlier sample is removed or trimmed.",
-        "Host pressure is a shared observation, not proof of a request cause. Missing counters stay unreported."])
+    lines.extend(["", "Each timed CLI call retains its child CPU time.",
+        "This recipe is a separate experiment from earlier runs: the node comes from `lastdb dev`, the app runs on the app socket, and the daemon and host counters are no longer read. No earlier sample is removed or trimmed."])
     return "\n".join(lines) + "\n"
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("baseline", "candidate", "daemon", "before-daemon", "lastdb-source", "output"):
+    for name in ("baseline", "candidate", "baseline-source", "candidate-source", "output"):
         parser.add_argument("--" + name, type=Path, required=name == "output")
-    for name in ("baseline-revision", "candidate-revision", "daemon-revision", "daemon-tag", "before-revision", "before-tag"):
+    for name in ("baseline-revision", "candidate-revision", "nightly-revision", "nightly-tag"):
         parser.add_argument("--" + name)
     parser.add_argument("--records", type=int, default=64)
     parser.add_argument("--audit-only", action="store_true")
@@ -475,37 +515,31 @@ def main():
     if args.audit_only:
         audit_output(args.output, args.records)
         return
-    require(all(getattr(args,name) for name in ("baseline", "candidate", "daemon", "lastdb_source",
-                "baseline_revision", "candidate_revision", "daemon_revision", "daemon_tag",
-                "before_daemon", "before_revision", "before_tag")), "All exact source and program inputs are required")
-    require(all(re.fullmatch(r"[a-f0-9]{40}", getattr(args,name)) for name in
-                ("baseline_revision", "candidate_revision", "daemon_revision", "before_revision")), "Exact source revisions are required")
-    for tag, revision in ((args.before_tag, args.before_revision), (args.daemon_tag, args.daemon_revision)):
-        require(re.fullmatch(rf"nightly-[0-9]{{8}}-{revision[:9]}", tag),
-                "Each nightly tag must name the selected daemon source revision")
-    require(subprocess.check_output(["git", "-C", str(args.lastdb_source), "rev-parse", "HEAD"], text=True).strip()
-            == args.daemon_revision, "The actual daemon support source differs")
+    require(all(getattr(args, name) for name in ("baseline", "candidate", "baseline_source", "candidate_source",
+                "baseline_revision", "candidate_revision", "nightly_revision", "nightly_tag")),
+            "All exact source and program inputs are required")
+    require(all(re.fullmatch(r"[a-f0-9]{40}", getattr(args, name)) for name in
+                ("baseline_revision", "candidate_revision", "nightly_revision")), "Exact source revisions are required")
+    require(re.fullmatch(rf"nightly-[0-9]{{8}}-{args.nightly_revision[:9]}", args.nightly_tag),
+            "The nightly tag must name the selected source revision")
     require(not args.output.exists() and args.output.parent.resolve().is_relative_to(runner), "A fresh runner output path is required")
     args.output.mkdir(mode=0o700)
-    # scripts/cleanup.py lives next to this file. Import it before the lastdb
-    # helpers so a same-named module in the daemon tree cannot replace it.
-    import cleanup
-    sys.path.insert(0, str(args.lastdb_source / "scripts/benchmarks"))
-    sys.path.append(str(args.lastdb_source / "scripts/benchmarks/range_continuation"))
-    from node import Node, file_hash
-    Node = nightly_node(Node)
     summary = {"complete":False,"sources":{name:str(item) for name,item in vars(args).items()},"arms":[],
-               "program_sha256":{name:file_hash(getattr(args,name)) for name in ("baseline","candidate","daemon","before_daemon")}}
+               "program_sha256":{name:file_hash(getattr(args,name)) for name in ("baseline","candidate")}}
     try:
         for pair, order in enumerate((("baseline","candidate"),("candidate","baseline"))):
             for label in order:
-                summary["arms"].append(arm(args,Node,cleanup,label,pair))
+                summary["arms"].append(arm(args,label,pair))
         text = render(args, summary)
         with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a") as stream:
             stream.write(text)
         summary["complete"] = True
     finally:
         save(args.output / "comparison.json", summary)
+
+
+def file_hash(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
 if __name__ == "__main__":

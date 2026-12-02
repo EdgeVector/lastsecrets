@@ -1,7 +1,7 @@
 /** Standard vocabulary for publication. Local aliases never become canonical fields. */
 import vocabulary from "./canonical-fields.json" with { type: "json" };
 import type { SchemaDefinition } from "./schema.ts";
-import type { FieldAliasProfiles } from "./field-alias-transport.ts";
+import type { FieldAliasProfiles } from "./field-aliases.ts";
 
 type Definition = { description: string; field_type: unknown; version: number; classification: unknown };
 const definitions = vocabulary.fields as Record<string, Definition>;

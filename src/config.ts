@@ -2,7 +2,7 @@ import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, re
 import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { parseFieldAliases, type FieldAliasProfiles } from "./field-alias-transport.ts";
+import { parseFieldAliases, type FieldAliasProfiles } from "./field-aliases.ts";
 
 export const CONFIG_VERSION = 1;
 
@@ -14,7 +14,6 @@ export type Config = {
   schemaName?: string;
   indexSchemaHash?: string;
   indexSchemaName?: string;
-  nodeSocketPath?: string;
   schemaFieldAliases?: FieldAliasProfiles;
 };
 
@@ -112,9 +111,6 @@ function assertConfigShape(path: string, raw: unknown): Config {
   }
   if (typeof r.indexSchemaName === "string" && r.indexSchemaName.length > 0) {
     config.indexSchemaName = r.indexSchemaName;
-  }
-  if (typeof r.nodeSocketPath === "string" && r.nodeSocketPath.length > 0) {
-    config.nodeSocketPath = r.nodeSocketPath;
   }
   const aliases = parseFieldAliases(r.schemaFieldAliases);
   if (aliases) config.schemaFieldAliases = aliases;

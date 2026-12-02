@@ -1,6 +1,6 @@
 {
   "app_id": "lastsecrets",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "source": "https://github.com/EdgeVector/lastsecrets.git",
   "metadata": {
     "display_name": "lastsecrets",

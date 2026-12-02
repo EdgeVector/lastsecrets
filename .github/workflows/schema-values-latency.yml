@@ -12,19 +12,17 @@ concurrency:
   group: lastsecrets-values-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 env:
-  # Both apps use the latest daemon.
+  # Both apps run on the latest nightly, each on its own `lastdb dev` node.
   # The old app is the PR base, or the previous main on a push. A manual run compares HEAD with itself.
   APP_BEFORE: ${{ github.event.pull_request.base.sha || github.event.before || github.sha }}
   APP_AFTER: ${{ github.event.pull_request.head.sha || github.sha }}
   CANDIDATE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-  # The daemon reads this value and uses the DEV Schema Service.
-  ENVIRONMENT: dev
 jobs:
   compare:
     name: Actual CLI fresh-home latency
     # LastDB releases only the Apple silicon nightly (EdgeVector/lastdb #1985).
     runs-on: macos-15
-    timeout-minutes: 150
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -36,31 +34,18 @@ jobs:
           ref: ${{ env.APP_BEFORE }}
           path: baseline
           persist-credentials: false
+      # The action fetches and verifies the newest nightly and puts `lastdb` on PATH. It starts no node:
+      # each arm gets its node from `lastdb dev up`.
       - name: Fetch and verify the latest lastdb nightly
         id: lastdb
-        uses: EdgeVector/.github/lastdb-node@52abc7a93c834d25217ee1b36479fa9a74ec280b
+        uses: EdgeVector/.github/lastdb-node@4f80ca8c3d0af6da9403b8a8743d8eaa94de2267
         with:
           start: "false"
-      - name: Name the one daemon for both arms
-        id: nightly
-        env:
-          LASTDBD: ${{ steps.lastdb.outputs.lastdbd }}
-          LASTDB: ${{ steps.lastdb.outputs.lastdb }}
-          TAG: ${{ steps.lastdb.outputs.tag }}
-          OID: ${{ steps.lastdb.outputs.revision }}
-          VERSION: ${{ steps.lastdb.outputs.version }}
-          SHA256: ${{ steps.lastdb.outputs.sha256 }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          printf 'tag=%s\noid=%s\nlastdbd=%s\n' "$TAG" "$OID" "$LASTDBD" >> "$GITHUB_OUTPUT"
-          printf 'before_tag=%s\nbefore_oid=%s\nbefore_lastdbd=%s\n' "$TAG" "$OID" "$LASTDBD" >> "$GITHUB_OUTPUT"
-      # node.py and artifact.py match the nightly daemon source.
-      # Cleanup is this repo's scripts/cleanup.py, not a lastdb checkout path.
+      # artifact.py (the measurement archive receipt) matches the nightly source. It does not touch a node.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: EdgeVector/lastdb
-          ref: ${{ steps.nightly.outputs.oid }}
+          ref: ${{ steps.lastdb.outputs.revision }}
           path: lastdb
           persist-credentials: false
       - uses: oven-sh/setup-bun@v2
@@ -68,53 +53,49 @@ jobs:
           bun-version: '1.3.10'
       - name: Require the actual source revisions
         env:
-          DAEMON_TAG: ${{ steps.nightly.outputs.tag }}
-          DAEMON_REVISION: ${{ steps.nightly.outputs.oid }}
-          BEFORE_TAG: ${{ steps.nightly.outputs.before_tag }}
-          BEFORE_REVISION: ${{ steps.nightly.outputs.before_oid }}
+          NIGHTLY_TAG: ${{ steps.lastdb.outputs.tag }}
+          NIGHTLY_REVISION: ${{ steps.lastdb.outputs.revision }}
         shell: bash
         run: |
           set -euo pipefail
           test "$(git -C candidate rev-parse HEAD)" = "$APP_AFTER"
           test "$(git -C baseline rev-parse HEAD)" = "$APP_BEFORE"
-          test "$(git -C lastdb rev-parse HEAD)" = "$DAEMON_REVISION"
+          test "$(git -C lastdb rev-parse HEAD)" = "$NIGHTLY_REVISION"
           mkdir "$RUNNER_TEMP/lastsecrets-revisions"
-          printf 'App before: %s\nApp after: %s\nDaemon before: %s at %s\nDaemon after: %s at %s\n' \
-            "$APP_BEFORE" "$APP_AFTER" "$BEFORE_TAG" "$BEFORE_REVISION" "$DAEMON_TAG" "$DAEMON_REVISION" \
+          printf 'App before: %s\nApp after: %s\nNightly (both arms): %s at %s\n' \
+            "$APP_BEFORE" "$APP_AFTER" "$NIGHTLY_TAG" "$NIGHTLY_REVISION" \
             > "$RUNNER_TEMP/lastsecrets-revisions/revisions.txt"
       - name: Build the two actual CLI releases
-        env:
-          DAEMON: ${{ steps.nightly.outputs.lastdbd }}
-          BEFORE_DAEMON: ${{ steps.nightly.outputs.before_lastdbd }}
         shell: bash
         run: |
           set -euo pipefail
           mkdir "$RUNNER_TEMP/lastsecrets-binaries"
-          cp "$DAEMON" "$RUNNER_TEMP/lastsecrets-binaries/daemon"
-          cp "$BEFORE_DAEMON" "$RUNNER_TEMP/lastsecrets-binaries/before-daemon"
           for label in baseline candidate; do
             cd "$GITHUB_WORKSPACE/$label"
             bun install --frozen-lockfile
             bun build src/cli.ts --compile --outfile "$RUNNER_TEMP/lastsecrets-binaries/$label"
           done
           cd "$RUNNER_TEMP/lastsecrets-binaries"
-          shasum -a 256 daemon before-daemon baseline candidate > SHA256SUMS
+          shasum -a 256 baseline candidate > SHA256SUMS
           shasum -a 256 --check SHA256SUMS
-      - name: Compare normal app operations on fresh homes
+      - name: Compare normal app operations on fresh nodes
         id: operations
         env:
-          DAEMON_TAG: ${{ steps.nightly.outputs.tag }}
-          DAEMON_REVISION: ${{ steps.nightly.outputs.oid }}
-          BEFORE_TAG: ${{ steps.nightly.outputs.before_tag }}
-          BEFORE_REVISION: ${{ steps.nightly.outputs.before_oid }}
+          NIGHTLY_TAG: ${{ steps.lastdb.outputs.tag }}
+          NIGHTLY_REVISION: ${{ steps.lastdb.outputs.revision }}
         run: |
           python3 candidate/scripts/schema-values-latency.py \
-            --baseline "$RUNNER_TEMP/lastsecrets-binaries/baseline" --baseline-revision "$APP_BEFORE" \
-            --candidate "$RUNNER_TEMP/lastsecrets-binaries/candidate" --candidate-revision "$APP_AFTER" \
-            --daemon "$RUNNER_TEMP/lastsecrets-binaries/daemon" --daemon-revision "$DAEMON_REVISION" --daemon-tag "$DAEMON_TAG" \
-            --before-daemon "$RUNNER_TEMP/lastsecrets-binaries/before-daemon" --before-revision "$BEFORE_REVISION" --before-tag "$BEFORE_TAG" \
-            --lastdb-source "$GITHUB_WORKSPACE/lastdb" --records 64 \
+            --baseline "$RUNNER_TEMP/lastsecrets-binaries/baseline" --baseline-source "$GITHUB_WORKSPACE/baseline" --baseline-revision "$APP_BEFORE" \
+            --candidate "$RUNNER_TEMP/lastsecrets-binaries/candidate" --candidate-source "$GITHUB_WORKSPACE/candidate" --candidate-revision "$APP_AFTER" \
+            --nightly-revision "$NIGHTLY_REVISION" --nightly-tag "$NIGHTLY_TAG" --records 64 \
             --output "$RUNNER_TEMP/lastsecrets-results"
+      - name: Delete every node session
+        # The script deletes each session itself. This catches a session that a failed step left behind.
+        if: always()
+        run: |
+          for session in pair0-baseline pair0-candidate pair1-baseline pair1-candidate; do
+            lastdb dev --session "$session" down --delete
+          done
       - name: Check retained output for generated value bytes
         if: ${{ always() && steps.operations.outcome != 'skipped' }}
         id: redaction

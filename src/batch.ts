@@ -1,6 +1,6 @@
 import {
   AppApiError, TransportError,
-  type ReadResult, type RowFields, type WriteItem, type WriteResult,
+  type FieldValues, type ReadResult, type WriteItem, type WritePending, type WriteResult,
 } from "@lastdb/app-sdk";
 import type { Config } from "./config.ts";
 import type { QueryRow } from "./lastdb.ts";
@@ -30,7 +30,7 @@ export type BatchMutation = {
 };
 export type AppPlane = {
   read(reads: readonly { schema: string; key: { hash: string; range: null }; limit: number }[]): Promise<ReadResult[]>;
-  write(mutations: readonly WriteItem[]): Promise<WriteResult>;
+  write(mutations: readonly WriteItem[]): Promise<WriteResult | WritePending>;
 };
 export type NativeBatchClient = {
   readKeys(reads: ExactRead[]): Promise<(QueryRow | null)[]>;
@@ -106,13 +106,13 @@ export function newNativeBatchClient(plane: AppPlane): NativeBatchClient {
       return (await Promise.all(chunks.map(readChunk))).flat();
     },
     async mutate(mutations) {
-      let reply: WriteResult;
+      let reply: WriteResult | WritePending;
       try {
         reply = await plane.write(mutations.map(toAppWrite));
       } catch (err) {
         return refuse(err);
       }
-      if (reply.written !== mutations.length || reply.revisions.length !== mutations.length ||
+      if (reply.status !== "applied" || reply.written !== mutations.length || reply.revisions.length !== mutations.length ||
           reply.revisions.some((id) => typeof id !== "string" || id.length === 0)) {
         throw new DeleteError("mutation_reply_ambiguous");
       }
@@ -127,7 +127,7 @@ function toAppWrite(item: BatchMutation): WriteItem {
   }
   return {
     op: "replace", schema: item.schema, key, revision: item.expected.revision,
-    record: item.record as RowFields,
+    record: item.record as FieldValues,
   };
 }
 

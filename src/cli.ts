@@ -9,7 +9,6 @@ import {
   defaultNodeUrl,
   installedFieldAliases,
   newLastDbClient,
-  resolveSocketPath,
 } from "./lastdb.ts";
 import { captureSentryException, initSentry } from "./observability/sentry.ts";
 import {
@@ -62,7 +61,6 @@ export async function run(
     if (command === "init") {
       const opts = parseOptions([arg, ...rest].filter((v): v is string => v !== undefined));
       const nodeUrl = opts.nodeUrl ?? defaultNodeUrl();
-      const socketPath = resolveSocketPath(opts.socketPath);
       const configPath = opts.config ?? defaultConfigPath();
       let existing: Config | null = null;
       try { existing = readConfig(configPath); } catch (error) {
@@ -78,7 +76,6 @@ export async function run(
           schemaName: LAST_SECRET_SCHEMA,
           indexSchemaHash: LAST_SECRET_INDEX_SCHEMA,
           indexSchemaName: LAST_SECRET_INDEX_SCHEMA,
-          nodeSocketPath: socketPath,
           schemaFieldAliases: installedFieldAliases(),
         },
         configPath,
@@ -92,9 +89,7 @@ export async function run(
     if (command === "delete") {
       const { slugs, configPath } = parseDeleteArgs([arg, ...rest].filter((v): v is string => v !== undefined));
       const config = loadStorageConfig(configPath);
-      const client = cliDeps.newClient({
-        socketPath: config.nodeSocketPath, schemaFieldAliases:config.schemaFieldAliases,
-      });
+      const client = cliDeps.newClient({ schemaFieldAliases:config.schemaFieldAliases });
       // This path never declares schemas, grants access, rewrites config, or retries.
       deleteCommandStarted = true;
       const receipt = await deleteSecrets(client, config, slugs);
@@ -246,17 +241,13 @@ async function withStorage<T>(
   fn: (client: ReturnType<typeof newLastDbClient>, config: Config) => Promise<T>,
 ): Promise<T> {
   const config = loadStorageConfig(configPath);
-  const client = deps.newClient({
-    socketPath: config.nodeSocketPath,
-    schemaFieldAliases:config.schemaFieldAliases,
-  });
+  const client = deps.newClient({ schemaFieldAliases:config.schemaFieldAliases });
   return fn(client, config);
 }
 
 type Options = {
   config?: string;
   nodeUrl?: string;
-  socketPath?: string;
   label?: string;
   provider?: string;
   purpose?: string;
@@ -280,7 +271,6 @@ function parseOptions(args: string[]): Options {
     }
     if (key === "config") opts.config = value;
     else if (key === "node-url") opts.nodeUrl = value;
-    else if (key === "socket") opts.socketPath = value;
     else if (key === "label") opts.label = value;
     else if (key === "provider") opts.provider = value;
     else if (key === "purpose") opts.purpose = value;
@@ -316,7 +306,7 @@ function requireOpt(opts: Options, key: "label" | "provider" | "purpose" | "env"
 
 function usage(): string {
   return [
-    "usage: lastsecrets init [--config PATH] [--node-url URL] [--socket PATH]",
+    "usage: lastsecrets init [--config PATH] [--node-url URL]",
     "       lastsecrets schema-json",
     "       lastsecrets vocabulary-json",
     "       lastsecrets put <slug> --label TEXT --provider TEXT --purpose TEXT --env TEXT --value-stdin",
