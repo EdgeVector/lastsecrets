@@ -6,7 +6,7 @@
       "name": "lastsecrets",
       "dependencies": {
         "@sentry/node": "^10.65.0",
-        "@lastdb/app-sdk": "https://github.com/EdgeVector/lastdb/releases/download/sdk-v0.24.0/lastdb-app-sdk-0.24.0.tgz",
+        "@lastdb/app-sdk": "0.26.0",
       },
       "devDependencies": {
         "@types/bun": "latest",
@@ -23,7 +23,7 @@
 
     "@jridgewell/sourcemap-codec": ["@jridgewell/sourcemap-codec@1.5.5", "", {}, "sha512-cYQ9310grqxueWbl+WuIUIaiUaDcj7WOq5fVhEljNVgRfOUhY9fy2zTvfoqWsnebh8Sl70VScFbICvJnLKB0Og=="],
 
-    "@lastdb/app-sdk": ["@lastdb/app-sdk@https://github.com/EdgeVector/lastdb/releases/download/sdk-v0.24.0/lastdb-app-sdk-0.24.0.tgz", {}, "sha512-NYwXEifjDKtz+cJkcPoLGoVtnol/wBQ8xhP3CgiwYYaR6QDdEwgGR0cPT4XECbqvwRrW3yb8noBI84tdZaIuoA=="],
+    "@lastdb/app-sdk": ["@lastdb/app-sdk@0.26.0", "", {}, "sha512-LwUrOfk+dNq0+fOltsAGyoQE6XT+zT6PJC+o++CyHb3/z/mwCReBCCfpSd6odD9vj6wjC1o/hV2zpFvcDTh46Q=="],
 
     "@opentelemetry/api": ["@opentelemetry/api@1.9.1", "", {}, "sha512-gLyJlPHPZYdAk1JENA9LeHejZe1Ti77/pTeFm/nMXmQH/HFZlcS/O2XJB+L8fkbrNSqhdtlvjBVjxwUYanNH5Q=="],
 
