@@ -1,22 +1,18 @@
-import { homedir } from "node:os";
-import { join } from "node:path";
-
 import {
   AppApiError,
-  LastDbClient as SdkClient,
+  connect,
+  type LastDbClient as SdkClient,
   TransportError,
   UnexpectedResponseError,
-  udsTransport,
+  type FieldValues,
   type ReadResult,
   // The SDK reply record is named Record. That name would hide TypeScript's Record.
   type Record as SdkRecord,
-  type RowFields,
-  type Transport as SdkTransport,
   type WriteItem,
 } from "@lastdb/app-sdk";
 
 import { profilesFor } from "./canonical-vocabulary.ts";
-import { fieldAliasTransport, type FieldAliasProfiles } from "./field-alias-transport.ts";
+import { fieldAliasPlane, type FieldAliasProfiles, type FieldPlane } from "./field-aliases.ts";
 import { newNativeBatchClient, type NativeBatchClient } from "./batch.ts";
 import {
   LAST_SECRET_INDEX_SCHEMA,
@@ -76,26 +72,11 @@ export class LastSecretsError extends Error {
 
 /** The app API accepts at most 64 reads in one list. */
 const BATCH_READ_LIMIT = 64;
-const SOCKET_FILE_NAME = "folddb.sock";
 // Local Mini is Unix-socket only. DEFAULT_NODE_URL is the loopback marker stored in config.
 const DEFAULT_NODE_URL = "http://127.0.0.1";
 
 export function defaultNodeUrl(): string {
   return process.env.LASTSECRETS_NODE_URL ?? DEFAULT_NODE_URL;
-}
-
-export function resolveSocketPath(override?: string, configValue?: string): string {
-  if (override && override.length > 0) return override;
-  for (const name of [
-    "LASTSECRETS_SOCKET_PATH",
-    "LASTDB_SOCKET_PATH",
-  ]) {
-    const value = process.env[name];
-    if (value && value.length > 0) return value;
-  }
-  if (configValue && configValue.length > 0) return configValue;
-  const lastdbHome = process.env.LASTDB_HOME ?? join(homedir(), ".lastdb");
-  return join(lastdbHome, "data", SOCKET_FILE_NAME);
 }
 
 /** Local field names for the two installed schemas. The installer places the canonical names. */
@@ -107,23 +88,30 @@ export function installedFieldAliases(): FieldAliasProfiles {
 }
 
 export function newLastDbClient(opts: {
-  socketPath?: string;
-  socketPathOverride?: string;
   queryTimeoutMs?: number;
   schemaFieldAliases?: FieldAliasProfiles;
 } = {}): LastDbClient {
-  const socketPath = resolveSocketPath(opts.socketPathOverride, opts.socketPath);
   const queryTimeoutMs = opts.queryTimeoutMs ?? 30_000;
   const fieldProfiles: FieldAliasProfiles = {
     ...installedFieldAliases(),
     ...opts.schemaFieldAliases,
   };
-  const sdkTransport: SdkTransport = fieldAliasTransport(
-    udsTransport(socketPath, { "X-LastDB-Client": "lastsecrets" }, { timeoutMs: queryTimeoutMs }),
-    fieldProfiles,
-  );
-  // Construct the client directly. connect() calls GET /api/version, which the app socket does not serve.
-  const sdk = new SdkClient("lastsecrets", sdkTransport);
+  // The SDK finds the socket: LASTDB_SOCKET_PATH (the launcher sets the app socket), then the node's own socket
+  // under LASTDB_HOME. It sends X-LastDB-Client from the app id and X-LastDB-App from LASTDB_APP.
+  // The app socket serves no /api/version, so the version check stays off.
+  let opened: Promise<SdkClient> | undefined;
+  const open = (): Promise<SdkClient> => {
+    opened ??= connect({ appId: "lastsecrets", requireApiVersion: 0, timeoutMs: queryTimeoutMs })
+      .catch((err: unknown) => {
+        opened = undefined;
+        throw mapSdkError(err);
+      });
+    return opened;
+  };
+  const sdk: FieldPlane = fieldAliasPlane({
+    read: async (reads) => (await open()).read(reads),
+    write: async (mutations) => (await open()).write(mutations),
+  }, fieldProfiles);
 
   const readKeyBatch = async (
     schema: string,
@@ -140,7 +128,7 @@ export function newLastDbClient(opts: {
       }))), queryTimeoutMs);
     } catch (err) {
       if (err instanceof LastSecretsError) throw err;
-      throw mapSdkError(err, socketPath);
+      throw mapSdkError(err);
     }
     if (results.length !== keys.length) {
       throw new LastSecretsError("batch_read_ambiguous", "LastDB returned an incomplete batch read.");
@@ -155,7 +143,7 @@ export function newLastDbClient(opts: {
     revision?: string,
   ) => {
     const key = { hash, range: null };
-    const record = fields as RowFields;
+    const record = fields as FieldValues;
     const mutation: WriteItem = revision === undefined
       ? { op: "create", schema, key, record }
       : { op: "replace", schema, key, revision, record };
@@ -163,7 +151,11 @@ export function newLastDbClient(opts: {
     try {
       written = await withTimeout(sdk.write([mutation]), queryTimeoutMs);
     } catch (err) {
-      throw mapSdkError(err, socketPath);
+      throw mapSdkError(err);
+    }
+    // A node whose key may only propose answers `pending`: the record has not changed yet.
+    if (written.status !== "applied") {
+      throw new LastSecretsError("record_write_pending", "LastDB took the write as a proposal; the record has not changed yet.");
     }
     const next = written.revisions[0];
     if (written.written !== 1 || typeof next !== "string" || next.length === 0) {
@@ -224,7 +216,8 @@ function rowFromRecord(row: SdkRecord, key: string, fields: string[]): QueryRow 
   };
 }
 
-function mapSdkError(err: unknown, socketPath: string): Error {
+function mapSdkError(err: unknown): Error {
+  if (err instanceof LastSecretsError) return err;
   if (err instanceof AppApiError) {
     return new LastSecretsError(
       err.status === 409 ? "conflict" : `node_http_${err.status}`,
@@ -235,7 +228,7 @@ function mapSdkError(err: unknown, socketPath: string): Error {
   if (err instanceof TransportError) {
     return new LastSecretsError(
       "service_unreachable",
-      `LastDB is not reachable over its Unix socket ${socketPath}.`,
+      `LastDB is not reachable over its Unix socket (${err.message}).`,
       err,
     );
   }

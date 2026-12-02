@@ -1,10 +1,10 @@
 /** App-local field aliases scoped to exact registered schema identities.
  * Field values, cursor bytes, and key values remain opaque.
+ * The names are translated around each SDK `read` and `write` call.
  */
-import type { Transport } from "@lastdb/app-sdk";
+import type { ReadItem, ReadResult, WriteItem, WritePending, WriteResult } from "@lastdb/app-sdk";
 export type FieldAliasProfiles = Record<string, Record<string, string>>;
 type ObjectValue = Record<string, unknown>;
-const dataRoute = /^\/v1\/(?:read|write)$/;
 function object(value: unknown): ObjectValue | null {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? value as ObjectValue : null;
 }
@@ -66,30 +66,22 @@ function decodeItem(input: unknown, profiles: FieldAliasProfiles, fallback?: Rec
   }
   return result;
 }
-export function encodeFieldRequest(path: string, body: unknown, profiles: FieldAliasProfiles = {}): unknown {
-  return dataRoute.test(path) ? encodeItem(body, profiles) : body;
-}
-export function decodeFieldReply(path: string, request: unknown, reply: unknown, profiles: FieldAliasProfiles = {}): unknown {
-  if (!dataRoute.test(path)) return reply;
-  const input = object(request);
-  const output = object(reply);
-  if (input && Array.isArray(input.reads) && output && Array.isArray(output.results)) {
-    return {...output, results:output.results.map((item, index) => {
-      const read = object((input.reads as unknown[])[index]);
-      return decodeItem(item, profiles, read ? profile(read, profiles) : undefined);
-    })};
-  }
-  return decodeItem(reply, profiles, input ? profile(input, profiles) : undefined);
-}
-export function fieldAliasTransport(inner: Transport, profiles: FieldAliasProfiles = {}): Transport {
+/** The two SDK calls that carry field names. */
+export type FieldPlane = {
+  read(reads: readonly ReadItem[]): Promise<ReadResult[]>;
+  write(mutations: readonly WriteItem[]): Promise<WriteResult | WritePending>;
+};
+export function fieldAliasPlane(inner: FieldPlane, profiles: FieldAliasProfiles = {}): FieldPlane {
+  if (!Object.keys(profiles).length) return inner;
   return {
-    target:inner.target,
-    async send(method, path, options) {
-      if (!Object.keys(profiles).length) return inner.send(method, path, options);
-      const body = options?.body;
-      const result = await inner.send(method, path, {...options, body:encodeFieldRequest(path, body, profiles)});
-      return {...result, body:decodeFieldReply(path, body, result.body, profiles)};
+    async read(reads) {
+      const results = await inner.read(encodeItem(reads, profiles) as ReadItem[]);
+      return results.map((item, index) => {
+        const read = object(reads[index]);
+        return decodeItem(item, profiles, read ? profile(read, profiles) : undefined) as ReadResult;
+      });
     },
+    write: (mutations) => inner.write(encodeItem(mutations, profiles) as WriteItem[]),
   };
 }
 export function parseFieldAliases(input: unknown): FieldAliasProfiles | undefined {

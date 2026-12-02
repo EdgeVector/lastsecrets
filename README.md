@@ -43,7 +43,7 @@ Initialize the local LastDB-backed config:
 lastsecrets init
 ```
 
-Socket resolution order: `--socket`, `LASTSECRETS_SOCKET_PATH`, `LASTDB_SOCKET_PATH`, the config `nodeSocketPath`, then `$LASTDB_HOME/data/folddb.sock`.
+The socket comes from `@lastdb/app-sdk` (a normal dependency, version in `package.json`): `LASTDB_SOCKET_PATH` (the launcher sets it to the app socket), then `FOLDDB_SOCKET_PATH`, then the node's own socket under `LASTDB_HOME`. The app keeps no socket path of its own and the config stores none.
 
 When `LASTDB_APP_DATA` is set, the config file is `$LASTDB_APP_DATA/config.json`. `LASTSECRETS_CONFIG` still wins. Otherwise the config file is `~/.lastsecrets/config.json`.
 
@@ -99,11 +99,11 @@ lastsecrets delete temporary-dev-invite temporary-dev-api-key
 The command accepts 1–63 distinct slugs and an optional `--config PATH`.
 It uses the same configured schema names as get and put.
 A saved config must already name `lastsecrets/LastSecret` and `lastsecrets/LastSecretIndex`. A 64-hex schema id does not resolve on the app socket.
-It reads those keys through `POST /v1/read`. An empty record list means the key is absent. A per-item error means the read was not confirmed.
+It reads those keys with the SDK `read` call. An empty record list means the key is absent. A per-item error means the read was not confirmed.
 LastSecrets keeps the selected metadata and record revision for deletion and emits a receipt containing only references and outcomes.
 Each read sends at most 64 keys in one list. Larger reads use parallel lists.
 A malformed, incomplete, or out-of-scope read stops that path before a write.
-It sends one `POST /v1/write` delete list for the named records that exist, each conditioned on the revision from the read.
+It sends one SDK `write` list of deletes for the named records that exist, each conditioned on the revision from the read.
 An absent key needs no delete. A concurrent replacement causes a revision conflict.
 
 The command then reads the named keys and the metadata index rows again.
@@ -176,7 +176,7 @@ No special vocabulary key or operator approval path exists.
 Neither command reads secret values.
 
 The command interface keeps local names such as `slug` and `label`.
-An explicit field map translates these names at the transport boundary.
+An explicit field map translates these names around each SDK `read` and `write` call.
 The config stores this map under the exact schema names. Reads and writes send those names.
 The map does not copy records or add another field key.
 
