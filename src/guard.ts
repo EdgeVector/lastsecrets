@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 
-import { detectSecrets, type Confidence } from "./detect.ts";
+import { detectSecrets, type Confidence, type Detection } from "./detect.ts";
 
 export type GuardFinding = {
   path: string;
@@ -45,7 +45,8 @@ export function guardPaths(paths: string[]): GuardFinding[] {
 }
 
 export function scanText(path: string, text: string): GuardFinding[] {
-  return detectSecrets(text).map((detection) => {
+  const detections = detectSecrets(text);
+  return detections.map((detection) => {
     const position = lineColumnAt(text, detection.index);
     return {
       path,
@@ -53,7 +54,7 @@ export function scanText(path: string, text: string): GuardFinding[] {
       column: position.column,
       rule: detection.rule,
       confidence: detection.confidence,
-      preview: redactedLinePreview(text, detection.index, detection.value),
+      preview: redactedLinePreview(text, detection.index, detections),
     };
   });
 }
@@ -104,9 +105,24 @@ function lineColumnAt(text: string, index: number): { line: number; column: numb
   return { line, column: index - lastLineStart + 1 };
 }
 
-function redactedLinePreview(text: string, index: number, value: string): string {
+function redactedLinePreview(text: string, index: number, detections: Detection[]): string {
   const lineStart = text.lastIndexOf("\n", index - 1) + 1;
   const nextLine = text.indexOf("\n", index);
   const lineEnd = nextLine === -1 ? text.length : nextLine;
-  return text.slice(lineStart, lineEnd).replace(value, "<redacted>").trim();
+  const ranges = detections
+    .map((detection) => ({
+      start: Math.max(lineStart, detection.index),
+      end: Math.min(lineEnd, detection.index + detection.value.length),
+    }))
+    .filter((range) => range.start < range.end)
+    .sort((a, b) => a.start - b.start);
+  const preview: string[] = [];
+  let cursor = lineStart;
+  for (const range of ranges) {
+    if (range.end <= cursor) continue;
+    preview.push(text.slice(cursor, Math.max(cursor, range.start)), "<redacted>");
+    cursor = range.end;
+  }
+  preview.push(text.slice(cursor, lineEnd));
+  return preview.join("").trim();
 }
