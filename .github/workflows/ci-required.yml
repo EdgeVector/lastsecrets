@@ -11,6 +11,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      stable_upgrade_capture:
+        description: Capture the exact stable-to-0.3.1 upgrade for manual release review
+        type: boolean
+        default: false
 
 concurrency:
   group: ci-required-${{ github.ref }}
@@ -20,6 +25,128 @@ permissions:
   contents: read
 
 jobs:
+  stable-upgrade-capture:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.stable_upgrade_capture }}
+    runs-on: macos-15
+    timeout-minutes: 15
+    env:
+      UPGRADE_SESSION: stable-${{ github.run_id }}-${{ github.run_attempt }}
+      OBS_SENTRY_DSN: ''
+      LASTSECRETS_CONFIG: ''
+      LASTSECRETS_SOCKET_PATH: ''
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: a8f9e55d868bde477fe01f265ad22ac8d603b785
+          path: stable
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: d4d2412856718afb94fc2cf616bbc667ec29d5a6
+          path: candidate
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: '1.3.10'
+      - uses: EdgeVector/.github/lastdb-node@4f80ca8c3d0af6da9403b8a8743d8eaa94de2267
+        with:
+          start: 'false'
+      - name: Start one owned session on its local relay
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p "$RUNNER_TEMP/lastsecrets-upgrade/evidence"
+          lastdb dev --session "$UPGRADE_SESSION" up --json > "$RUNNER_TEMP/lastsecrets-upgrade/session.json"
+          # Isolation guard, not an app-result assertion. Never send this operation to AWS.
+          jq -e '.action == "created" and .relay.kind == "local" and (.relay.url | startswith("http://127.0.0.1:"))' \
+            "$RUNNER_TEMP/lastsecrets-upgrade/session.json" > /dev/null
+          jq '{session, preset, relay: {kind: .relay.kind, url: .relay.url}, nodes: [.nodes[] | {name, build}]}' \
+            "$RUNNER_TEMP/lastsecrets-upgrade/session.json" > "$RUNNER_TEMP/lastsecrets-upgrade/evidence/session.json"
+          git -C stable rev-parse HEAD > "$RUNNER_TEMP/lastsecrets-upgrade/evidence/stable-source.txt"
+          git -C candidate rev-parse HEAD > "$RUNNER_TEMP/lastsecrets-upgrade/evidence/candidate-source.txt"
+      - name: Prepare stable and write through its ordinary commands
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/lastsecrets-upgrade/evidence"
+          lastdb dev --session "$UPGRADE_SESSION" install owner "$GITHUB_WORKSPACE/stable"
+          lastdb dev --session "$UPGRADE_SESSION" exec --as-app lastsecrets owner -- \
+            bash candidate/scripts/run-manifest-steps.sh prepare "$GITHUB_WORKSPACE/stable"
+          lastdb dev --session "$UPGRADE_SESSION" exec --as-app lastsecrets owner -- \
+            bash candidate/scripts/run-manifest-steps.sh probe "$GITHUB_WORKSPACE/stable"
+          app() { lastdb dev --session "$UPGRADE_SESSION" exec --as-app lastsecrets owner -- "$GITHUB_WORKSPACE/stable/bin/registry-lastsecrets" "$@"; }
+          app init > "$out/stable-init.txt"
+          # Values go directly from the generator to LastSecrets stdin. Only subsequent get digests are retained.
+          openssl rand -hex 32 | app put stable-upgrade-a --label 'Stable A' --provider ci-example --purpose 'release qualification' --env ci --value-stdin > "$out/stable-put-a.txt"
+          openssl rand -hex 32 | app put stable-upgrade-b --label 'Stable B' --provider ci-example --purpose 'release qualification' --env ci --value-stdin > "$out/stable-put-b.txt"
+          app get stable-upgrade-a | shasum -a 256 > "$out/stable-a.sha256"
+          app get stable-upgrade-b | shasum -a 256 > "$out/stable-b.sha256"
+          app list > "$out/stable-list.txt"
+          app admin-slice > "$out/stable-metadata.json"
+          lastdb dev --session "$UPGRADE_SESSION" exec --as-app lastsecrets owner -- \
+            sh -c 'jq "{configVersion,schemaHash,schemaName,indexSchemaHash,indexSchemaName,schemaFieldAliases}" "$LASTDB_APP_DATA/config.json"; shasum -a 256 "$LASTDB_APP_DATA/config.json"' > "$out/stable-config.txt"
+      - name: Install candidate on the same session and read without init
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/lastsecrets-upgrade/evidence"
+          lastdb dev --session "$UPGRADE_SESSION" install owner "$GITHUB_WORKSPACE/candidate"
+          lastdb dev --session "$UPGRADE_SESSION" exec --as-app lastsecrets owner -- \
+            bash candidate/scripts/run-manifest-steps.sh prepare "$GITHUB_WORKSPACE/candidate"
+          lastdb dev --session "$UPGRADE_SESSION" exec --as-app lastsecrets owner -- \
+            bash candidate/scripts/run-manifest-steps.sh probe "$GITHUB_WORKSPACE/candidate"
+          app() { lastdb dev --session "$UPGRADE_SESSION" exec --as-app lastsecrets owner -- "$GITHUB_WORKSPACE/candidate/bin/registry-lastsecrets" "$@"; }
+          app get stable-upgrade-a | shasum -a 256 > "$out/candidate-a.sha256"
+          app get stable-upgrade-b | shasum -a 256 > "$out/candidate-b.sha256"
+          app list > "$out/candidate-list.txt"
+          app admin-slice > "$out/candidate-metadata.json"
+          lastdb dev --session "$UPGRADE_SESSION" exec --as-app lastsecrets owner -- \
+            sh -c 'jq "{configVersion,schemaHash,schemaName,indexSchemaHash,indexSchemaName,schemaFieldAliases}" "$LASTDB_APP_DATA/config.json"; shasum -a 256 "$LASTDB_APP_DATA/config.json"' > "$out/candidate-config.txt"
+          openssl rand -hex 32 | app put stable-upgrade-a --label 'Updated A' --provider ci-example --purpose 'release qualification' --env ci --value-stdin > "$out/candidate-update-a.txt"
+          app get stable-upgrade-a | shasum -a 256 > "$out/updated-a.sha256"
+          app delete stable-upgrade-b > "$out/candidate-delete-b.json"
+          app list > "$out/updated-list.txt"
+          app admin-slice > "$out/updated-metadata.json"
+      - name: Reopen the same node and capture the surviving value and metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/lastsecrets-upgrade/evidence"
+          lastdb dev --session "$UPGRADE_SESSION" stop owner
+          lastdb dev --session "$UPGRADE_SESSION" start owner
+          app() { lastdb dev --session "$UPGRADE_SESSION" exec --as-app lastsecrets owner -- "$GITHUB_WORKSPACE/candidate/bin/registry-lastsecrets" "$@"; }
+          app get stable-upgrade-a | shasum -a 256 > "$out/reopened-a.sha256"
+          app list > "$out/reopened-list.txt"
+          app admin-slice > "$out/reopened-metadata.json"
+          lastdb dev --session "$UPGRADE_SESSION" exec --as-app lastsecrets owner -- \
+            sh -c 'jq "{configVersion,schemaHash,schemaName,indexSchemaHash,indexSchemaName,schemaFieldAliases}" "$LASTDB_APP_DATA/config.json"; shasum -a 256 "$LASTDB_APP_DATA/config.json"' > "$out/reopened-config.txt"
+          app delete stable-upgrade-a > "$out/final-delete-a.json"
+          app list > "$out/final-list.txt"
+      - name: Delete the owned session, including all generated values and keys
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/lastsecrets-upgrade/evidence"
+          lastdb dev --session "$UPGRADE_SESSION" down --delete > "$RUNNER_TEMP/lastsecrets-upgrade/evidence/cleanup.txt" 2>&1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: lastsecrets-stable-upgrade-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/lastsecrets-upgrade/evidence/
+          retention-days: 7
+          if-no-files-found: error
+      - name: Explain the manual release review
+        if: always()
+        shell: bash
+        run: |
+          cat >> "$GITHUB_STEP_SUMMARY" <<'EOF'
+          ## LastSecrets stable upgrade capture
+          Exact stable `a8f9e55d` and candidate `d4d24128` use one generated node and the same config.
+          Review the artifact manually: stable/candidate digests and config must agree, metadata must retain both original records, updated/reopened A digests must agree, B must stay absent, and final deletion and owned cleanup must complete.
+          This job runs ordinary app commands and captures their results. It has no role, value, membership or digest expectation assertions. Values flow only into LastSecrets or a digest pipe; key material and raw session state are not uploaded. Registry publication/signature/identity controls are separate.
+          EOF
+
   gate:
     name: gate
     runs-on: ubuntu-24.04
