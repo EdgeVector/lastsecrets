@@ -8,6 +8,7 @@ import {
   ALL_SECRETS_INDEX_KEY, LAST_SECRET_INDEX_SCHEMA, LAST_SECRET_SCHEMA, lastSecretIndexSchema, lastSecretSchema, secretRef,
 } from "./schema.ts";
 import { INDEX_BUCKET_COUNT, indexBucketKey } from "./index-rows.ts";
+import { MetadataIndexError, parseMetadataRow, validMetadataTime as validTime } from "./metadata-index.ts";
 
 export const DELETE_METADATA_FIELDS = lastSecretSchema.schema.fields.filter(
   (field) => field !== "secret_value",
@@ -189,7 +190,6 @@ export function absentSlugs(rows: (QueryRow | null)[], slugs: string[]): string[
     return false;
   });
 }
-const METADATA_ENTRY_FIELDS = ["slug", "ref", "label", "provider", "purpose", "environment", "createdAt", "updatedAt"];
 type Rollup = { key: string; revision: string; entries: ObjectRecord[] };
 /** The index rows of {@link deleteReads}, in {@link deleteIndexKeys} order. An absent row is null. */
 export function strictRollups(rows: (QueryRow | null)[], slugs: string[]): (Rollup | null)[] {
@@ -199,33 +199,12 @@ export function strictRollups(rows: (QueryRow | null)[], slugs: string[]): (Roll
   return indexRows.map((row, position) => strictRollup(row, keys[position]!));
 }
 function strictRollup(row: QueryRow | null, key: string): Rollup | null {
-  if (!row) return null;
-  if (row.fields.key !== key || typeof row.fields.payload_json !== "string" || !validTime(row.fields.updated_at)) {
-    throw new DeleteError("rollup_metadata_ambiguous");
+  try {
+    return parseMetadataRow(row, key);
+  } catch (error) {
+    if (error instanceof MetadataIndexError) throw new DeleteError(error.code);
+    throw error;
   }
-  let parsed: unknown;
-  try { parsed = JSON.parse(row.fields.payload_json); } catch { throw new DeleteError("rollup_payload_invalid"); }
-  if (!Array.isArray(parsed)) throw new DeleteError("rollup_payload_invalid");
-  const seen = new Set<string>();
-  const entries = parsed.map((value) => {
-    const entry = object(value);
-    if (Object.keys(entry).length !== METADATA_ENTRY_FIELDS.length ||
-        METADATA_ENTRY_FIELDS.some((field) => typeof entry[field] !== "string" || !entry[field]) ||
-        !validTime(entry.createdAt) || !validTime(entry.updatedAt)) throw new DeleteError("rollup_entry_invalid");
-    const slug = entry.slug as string;
-    // A bucket row holds only its own slugs, so the rows read here are the
-    // only rows that can hold a named slug. The root row can hold any slug.
-    if (!/^[a-z0-9][a-z0-9_-]*$/.test(slug) || entry.ref !== `lastsecrets://${slug}` || seen.has(slug) ||
-        (key !== ALL_SECRETS_INDEX_KEY && indexBucketKey(slug) !== key)) {
-      throw new DeleteError("rollup_entry_identity_ambiguous");
-    }
-    seen.add(slug);
-    return entry;
-  });
-  return { key, revision: row.revision, entries };
-}
-function validTime(value: unknown): boolean {
-  return typeof value === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(value) && Number.isFinite(Date.parse(value));
 }
 /** One complete replacement per changed index row, guarded by its observed revision. */
 export function rollupRepairs(schema: string, rollups: (Rollup | null)[], absent: string[]): BatchMutation[] {

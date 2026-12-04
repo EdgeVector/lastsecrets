@@ -13,9 +13,13 @@ on:
   workflow_dispatch:
     inputs:
       stable_upgrade_capture:
-        description: Capture the exact stable-to-0.3.1 upgrade for manual release review
+        description: Capture installed 0.3.2 to the exact candidate for manual release review
         type: boolean
         default: false
+      candidate_ref:
+        description: Optional immutable 40-hex candidate commit; default is this run's GITHUB_SHA
+        type: string
+        default: ''
 
 concurrency:
   group: ci-required-${{ github.ref }}
@@ -35,14 +39,21 @@ jobs:
       LASTSECRETS_CONFIG: ''
       LASTSECRETS_SOCKET_PATH: ''
     steps:
+      - name: Select an immutable candidate source
+        id: candidate_source
+        env:
+          CANDIDATE_REF: ${{ inputs.candidate_ref || github.sha }}
+        run: |
+          [[ "$CANDIDATE_REF" =~ ^[0-9a-f]{40}$ ]] || { echo 'candidate_ref must be an immutable 40-hex SHA'; exit 1; }
+          echo "sha=$CANDIDATE_REF" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: a8f9e55d868bde477fe01f265ad22ac8d603b785
+          ref: 533ebf2a83756352584c56db6186e2fdf75ac0ff
           path: stable
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: d4d2412856718afb94fc2cf616bbc667ec29d5a6
+          ref: ${{ steps.candidate_source.outputs.sha }}
           path: candidate
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -61,7 +72,7 @@ jobs:
           # Isolation guard, not an app-result assertion. Never send this operation to AWS.
           jq -e '.action == "created" and .relay.kind == "local" and (.relay.url | startswith("http://127.0.0.1:"))' \
             "$RUNNER_TEMP/lastsecrets-upgrade/session.json" > /dev/null
-          jq '{session, preset, relay: {kind: .relay.kind, url: .relay.url}, nodes: [.nodes[] | {name, build}]}' \
+          jq '{session, directory, preset, relay: {kind: .relay.kind, url: .relay.url}, nodes: [.nodes[] | {name, role, home, socket, app_socket, build}]}' \
             "$RUNNER_TEMP/lastsecrets-upgrade/session.json" > "$RUNNER_TEMP/lastsecrets-upgrade/evidence/session.json"
           git -C stable rev-parse HEAD > "$RUNNER_TEMP/lastsecrets-upgrade/evidence/stable-source.txt"
           git -C candidate rev-parse HEAD > "$RUNNER_TEMP/lastsecrets-upgrade/evidence/candidate-source.txt"
@@ -77,15 +88,23 @@ jobs:
             bash candidate/scripts/run-manifest-steps.sh probe "$GITHUB_WORKSPACE/stable"
           app() { lastdb dev --session "$UPGRADE_SESSION" exec --as-app lastsecrets owner -- "$GITHUB_WORKSPACE/stable/bin/registry-lastsecrets" "$@"; }
           app init > "$out/stable-init.txt"
-          # Values go directly from the generator to LastSecrets stdin. Only subsequent get digests are retained.
-          openssl rand -hex 32 | app put stable-upgrade-a --label 'Stable A' --provider ci-example --purpose 'release qualification' --env ci --value-stdin > "$out/stable-put-a.txt"
-          openssl rand -hex 32 | app put stable-upgrade-b --label 'Stable B' --provider ci-example --purpose 'release qualification' --env ci --value-stdin > "$out/stable-put-b.txt"
-          app get stable-upgrade-a | shasum -a 256 > "$out/stable-a.sha256"
-          app get stable-upgrade-b | shasum -a 256 > "$out/stable-b.sha256"
+          # The generator sends values only to CLI stdin; untrusted output is audited in memory before retention.
+          lastdb dev --session "$UPGRADE_SESSION" exec --as-app lastsecrets owner -- \
+            bun candidate/scripts/capture-maintenance.mjs put "$GITHUB_WORKSPACE/stable" stable-upgrade-a 'Stable A' > "$out/stable-put-a.json"
+          lastdb dev --session "$UPGRADE_SESSION" exec --as-app lastsecrets owner -- \
+            bun candidate/scripts/capture-maintenance.mjs put "$GITHUB_WORKSPACE/stable" stable-upgrade-b 'Stable B' > "$out/stable-put-b.json"
+          app get stable-upgrade-a | shasum -a 256 > "$out/stable-a.sha256" &
+          digest_a_pid=$!
+          app get stable-upgrade-b | shasum -a 256 > "$out/stable-b.sha256" &
+          digest_b_pid=$!
+          digest_failed=0
+          wait "$digest_a_pid" || digest_failed=1
+          wait "$digest_b_pid" || digest_failed=1
+          if [ "$digest_failed" -ne 0 ]; then exit 1; fi
           app list > "$out/stable-list.txt"
           app admin-slice > "$out/stable-metadata.json"
           lastdb dev --session "$UPGRADE_SESSION" exec --as-app lastsecrets owner -- \
-            sh -c 'jq "{configVersion,schemaHash,schemaName,indexSchemaHash,indexSchemaName,schemaFieldAliases}" "$LASTDB_APP_DATA/config.json"; shasum -a 256 "$LASTDB_APP_DATA/config.json"' > "$out/stable-config.txt"
+            bun candidate/scripts/capture-maintenance.mjs config "$GITHUB_WORKSPACE/stable" > "$out/stable-config.json"
       - name: Install candidate on the same session and read without init
         shell: bash
         run: |
@@ -97,13 +116,33 @@ jobs:
           lastdb dev --session "$UPGRADE_SESSION" exec --as-app lastsecrets owner -- \
             bash candidate/scripts/run-manifest-steps.sh probe "$GITHUB_WORKSPACE/candidate"
           app() { lastdb dev --session "$UPGRADE_SESSION" exec --as-app lastsecrets owner -- "$GITHUB_WORKSPACE/candidate/bin/registry-lastsecrets" "$@"; }
-          app get stable-upgrade-a | shasum -a 256 > "$out/candidate-a.sha256"
-          app get stable-upgrade-b | shasum -a 256 > "$out/candidate-b.sha256"
+          app get stable-upgrade-a | shasum -a 256 > "$out/candidate-a.sha256" &
+          digest_a_pid=$!
+          app get stable-upgrade-b | shasum -a 256 > "$out/candidate-b.sha256" &
+          digest_b_pid=$!
+          digest_failed=0
+          wait "$digest_a_pid" || digest_failed=1
+          wait "$digest_b_pid" || digest_failed=1
+          if [ "$digest_failed" -ne 0 ]; then exit 1; fi
           app list > "$out/candidate-list.txt"
           app admin-slice > "$out/candidate-metadata.json"
           lastdb dev --session "$UPGRADE_SESSION" exec --as-app lastsecrets owner -- \
-            sh -c 'jq "{configVersion,schemaHash,schemaName,indexSchemaHash,indexSchemaName,schemaFieldAliases}" "$LASTDB_APP_DATA/config.json"; shasum -a 256 "$LASTDB_APP_DATA/config.json"' > "$out/candidate-config.txt"
-          openssl rand -hex 32 | app put stable-upgrade-a --label 'Updated A' --provider ci-example --purpose 'release qualification' --env ci --value-stdin > "$out/candidate-update-a.txt"
+            bun candidate/scripts/capture-maintenance.mjs config "$GITHUB_WORKSPACE/candidate" > "$out/candidate-config.json"
+      - name: Capture one owned metadata maintenance and guard episode
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/lastsecrets-upgrade/evidence"
+          lastdb dev --session "$UPGRADE_SESSION" exec --as-app lastsecrets owner -- \
+            bun candidate/scripts/capture-maintenance.mjs maintenance stable-upgrade-a stable-upgrade-b > "$out/maintenance.json"
+      - name: Rotate and delete through the ordinary candidate commands
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/lastsecrets-upgrade/evidence"
+          app() { lastdb dev --session "$UPGRADE_SESSION" exec --as-app lastsecrets owner -- "$GITHUB_WORKSPACE/candidate/bin/registry-lastsecrets" "$@"; }
+          lastdb dev --session "$UPGRADE_SESSION" exec --as-app lastsecrets owner -- \
+            bun candidate/scripts/capture-maintenance.mjs put "$GITHUB_WORKSPACE/candidate" stable-upgrade-a 'Updated A' > "$out/candidate-update-a.json"
           app get stable-upgrade-a | shasum -a 256 > "$out/updated-a.sha256"
           app delete stable-upgrade-b > "$out/candidate-delete-b.json"
           app list > "$out/updated-list.txt"
@@ -120,7 +159,7 @@ jobs:
           app list > "$out/reopened-list.txt"
           app admin-slice > "$out/reopened-metadata.json"
           lastdb dev --session "$UPGRADE_SESSION" exec --as-app lastsecrets owner -- \
-            sh -c 'jq "{configVersion,schemaHash,schemaName,indexSchemaHash,indexSchemaName,schemaFieldAliases}" "$LASTDB_APP_DATA/config.json"; shasum -a 256 "$LASTDB_APP_DATA/config.json"' > "$out/reopened-config.txt"
+            bun candidate/scripts/capture-maintenance.mjs config "$GITHUB_WORKSPACE/candidate" > "$out/reopened-config.json"
           app delete stable-upgrade-a > "$out/final-delete-a.json"
           app list > "$out/final-list.txt"
       - name: Delete the owned session, including all generated values and keys
@@ -142,8 +181,9 @@ jobs:
         run: |
           cat >> "$GITHUB_STEP_SUMMARY" <<'EOF'
           ## LastSecrets stable upgrade capture
-          Exact stable `a8f9e55d` and candidate `d4d24128` use one generated node and the same config.
+          Exact installed baseline `533ebf2a` and the recorded immutable candidate use one generated node and the same config, without candidate init.
           Review the artifact manually: stable/candidate digests and config must agree, metadata must retain both original records, updated/reopened A digests must agree, B must stay absent, and final deletion and owned cleanup must complete.
+          Read maintenance.json manually: the original CLI exit/output facts for present malformed root and bucket, before/after value and metadata digests, revision-fenced restoration, and repeated/neighboring guard token-occurrence counts must support the proposed contract. CI green alone is not acceptance.
           This job runs ordinary app commands and captures their results. It has no role, value, membership or digest expectation assertions. Values flow only into LastSecrets or a digest pipe; key material and raw session state are not uploaded. Registry publication/signature/identity controls are separate.
           EOF
 
