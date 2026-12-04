@@ -2,6 +2,8 @@
 
 LastSecrets remains experimental at 0.x. Its metadata administration, configuration aliases and secret lifecycle interfaces have not been frozen as a reviewed 1.0 contract. Promotion needs the contract and upgrade evidence required by the [common LastDB app versioning policy](https://github.com/EdgeVector/lastdb/blob/main/docs/app-versioning.md); production use alone does not establish readiness.
 
+A `stable` registry channel is a distribution lane. It does not change the app's declared stability or compatibility promise.
+
 ## Supported public surface
 
 The current surface is the documented `lastsecrets` command set, its options and output, stable `lastsecrets://<slug>` references, config selection, and the `lastsecrets/LastSecret` and `lastsecrets/LastSecretIndex` schema identities and keys. These two schemas own separate records. Ordinary compatible upgrades preserve existing secrets, metadata and valid saved configurations.
