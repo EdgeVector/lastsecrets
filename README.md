@@ -1,5 +1,7 @@
 # LastSecrets
 
+Release compatibility and version sources: [VERSIONING.md](VERSIONING.md).
+
 LastSecrets stores local secrets in LastDB while keeping raw secret values out of automatic search indexes.
 
 The durable contract is:

@@ -2,6 +2,8 @@
 # Merge gate for lastsecrets. Run by .github/workflows/ci-required.yml.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+
+python3 scripts/check-app-versioning.py
 shopt -s nullglob 2>/dev/null || true
 
 echo "== manifest =="
