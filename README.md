@@ -135,7 +135,8 @@ A concurrent write can recreate a named key or change the rollup.
 The command refuses ambiguous metadata and stops after a conflict or an uncertain write.
 The read and its conditional mutation are separate operations. The revision check rejects intervening changes.
 It does not retry automatically. Read the value-free JSON receipt before a separate cleanup attempt.
-Exit 0 means the Delete batch received an ack and the final metadata reads show absence.
+Exit 0 means the deletion phase completed and final metadata reads show absence.
+Already-absent keys require no delete request.
 The result is an observed metadata state. It does not prove full-record or secret-value tip absence.
 The receipt states both absence limits as false.
 It does not prove the removal of historical bytes or backups.
