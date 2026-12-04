@@ -2,6 +2,11 @@
 
 Release compatibility and version sources: [VERSIONING.md](VERSIONING.md).
 
+LastSecrets 1.0 freezes the existing CLI, JSON, locator and configuration
+contract. Compatible additions and fixes continue in 1.x. Values can rotate
+behind the same reference. The contract documents text output, partial write
+outcomes and local deletion limits explicitly.
+
 LastSecrets stores local secrets in LastDB while keeping raw secret values out of automatic search indexes.
 
 The durable contract is:
@@ -73,6 +78,14 @@ lastsecrets ref schema-r2-dev
 ```
 
 `lastsecrets list` and `lastsecrets search <term>` return metadata only and always print `value=<redacted>`.
+Their existing output is unescaped tab-separated text; `admin-slice` provides
+metadata JSON. `get` adds one trailing newline when absent. `--env` labels a
+secret; it does not create another namespace for the same slug.
+
+Invalid present metadata rows in the requested scope are refused by reads and by `put` before writing
+the secret. They are never treated as empty or silently rebuilt. Valid metadata
+keeps the legacy root/bucket precedence. Value and metadata writes remain
+separate requests, so a failed `put` can follow a committed value change.
 
 ### Metadata index rows
 
@@ -122,7 +135,8 @@ A concurrent write can recreate a named key or change the rollup.
 The command refuses ambiguous metadata and stops after a conflict or an uncertain write.
 The read and its conditional mutation are separate operations. The revision check rejects intervening changes.
 It does not retry automatically. Read the value-free JSON receipt before a separate cleanup attempt.
-Exit 0 means the Delete batch received an ack and the final metadata reads show absence.
+Exit 0 means the deletion phase completed and final metadata reads show absence.
+Already-absent keys require no delete request.
 The result is an observed metadata state. It does not prove full-record or secret-value tip absence.
 The receipt states both absence limits as false.
 It does not prove the removal of historical bytes or backups.

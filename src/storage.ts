@@ -5,6 +5,7 @@ import {
   configuredSchemaName, lastSecretIndexSchema, lastSecretSchema, secretRef,
 } from "./schema.ts";
 import { INDEX_ROW_KEYS, INDEX_ROW_MAX_BYTES, indexBucketKey, storedPayloadBytes } from "./index-rows.ts";
+import { parseMetadataRows, validateMetadataEntries } from "./metadata-index.ts";
 
 import {
   DeleteError, absentSlugs, deleteProgress, deleteReads, deleteReceipt,
@@ -143,7 +144,7 @@ export async function putSecret(
     createdAt,
     updatedAt: now,
   });
-  const patch = planIndexPatch(bucket, root ?? null, row ?? null, meta);
+  const patch = planIndexPatch(bucket, root, row, meta);
   const fields = {
     slug: input.slug,
     label: input.label,
@@ -205,8 +206,8 @@ export async function listSecrets(
     fields: INDEX_FIELDS,
   });
   const bySlug = new Map<string, SecretMetadata>();
-  for (const row of rows) {
-    for (const entry of parseIndexEntries(row)) bySlug.set(entry.slug, entry);
+  for (const row of parseMetadataRows(rows, INDEX_ROW_KEYS)) {
+    for (const entry of row?.entries ?? []) bySlug.set(entry.slug, entry);
   }
   return [...bySlug.values()].sort((a, b) => a.slug.localeCompare(b.slug));
 }
@@ -217,8 +218,8 @@ export async function searchSecrets(
   term: string,
 ): Promise<SecretMetadata[]> {
   const needle = term.trim().toLowerCase();
-  if (!needle) return [];
   const all = await listSecrets(client, config);
+  if (!needle) return [];
   return all.filter((s) =>
     [s.slug, s.label, s.provider, s.purpose, s.environment]
       .join("\n")
@@ -243,7 +244,7 @@ export function buildAdminSecretsSlice(
   secrets: SecretMetadata[],
   capturedAt = new Date().toISOString(),
 ): AdminSecretsSlice {
-  const slim = secrets
+  const slim = validateMetadataEntries(secrets, ALL_SECRETS_INDEX_KEY)
     .map((secret) => ({
       slug: secret.slug,
       label: secret.label,
@@ -345,20 +346,21 @@ type IndexPatch = {
 
 /**
  * The index writes of one put: the slug's entry goes to its bucket row, and
- * leaves the root row if the root row holds it. Other items stay byte-for-byte
- * as parsed. An unreadable bucket payload is rebuilt (as the single row was
- * before buckets); an unreadable root payload is never rewritten.
+ * leaves the root row if the root row holds it. Both rows and every candidate
+ * entry are validated before the secret write. Missing rows are empty; present
+ * invalid metadata is never replaced or silently omitted. Unrelated entries stay intact.
  */
 function planIndexPatch(
   bucket: string,
-  root: QueryRow | null,
-  row: QueryRow | null,
+  root: QueryRow | null | undefined,
+  row: QueryRow | null | undefined,
   meta: SecretMetadata,
 ): IndexPatch {
-  const items = (payloadItems(row) ?? []).filter((item) => itemSlug(item) !== meta.slug);
+  const [rootView, bucketView] = parseMetadataRows([root, row], [ALL_SECRETS_INDEX_KEY, bucket]);
+  const items = (bucketView?.entries ?? []).filter((item) => item.slug !== meta.slug);
   items.push(meta);
-  items.sort((a, b) => itemSlug(a).localeCompare(itemSlug(b)));
-  const bucketPayload = JSON.stringify(items);
+  items.sort((a, b) => a.slug.localeCompare(b.slug));
+  const bucketPayload = JSON.stringify(validateMetadataEntries(items, bucket));
   const bytes = storedPayloadBytes(bucketPayload);
   if (bytes > INDEX_ROW_MAX_BYTES) {
     throw new LastSecretsError(
@@ -366,14 +368,14 @@ function planIndexPatch(
       `The LastSecrets index row ${bucket} would hold ${bytes} bytes; the cap is ${INDEX_ROW_MAX_BYTES} bytes. Nothing was written.`,
     );
   }
-  const rootItems = payloadItems(root);
-  const rootKept = rootItems?.filter((item) => itemSlug(item) !== meta.slug);
+  const rootItems = rootView?.entries ?? [];
+  const rootKept = rootItems.filter((item) => item.slug !== meta.slug);
   return {
     bucket,
-    bucketRevision: row?.revision ?? null,
-    rootRevision: root?.revision ?? null,
+    bucketRevision: bucketView?.revision ?? null,
+    rootRevision: rootView?.revision ?? null,
     bucketPayload,
-    rootPayload: rootItems && rootKept && rootKept.length !== rootItems.length ? JSON.stringify(rootKept) : null,
+    rootPayload: rootKept.length !== rootItems.length ? JSON.stringify(rootKept) : null,
   };
 }
 
@@ -400,32 +402,4 @@ async function writeIndexPatch(
       fields: { key: ALL_SECRETS_INDEX_KEY, payload_json: patch.rootPayload, updated_at: now },
     });
   }
-}
-
-/** The parsed payload_json array of an index row; null when the row is absent or unreadable. */
-function payloadItems(row: QueryRow | null): unknown[] | null {
-  const raw = row?.fields?.payload_json;
-  if (typeof raw !== "string" || raw.length === 0) return null;
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : null;
-  } catch {
-    return null;
-  }
-}
-
-function itemSlug(item: unknown): string {
-  if (typeof item !== "object" || item === null) return "";
-  const slug = (item as Record<string, unknown>).slug;
-  return typeof slug === "string" ? slug : "";
-}
-
-function parseIndexEntries(row: QueryRow | null): SecretMetadata[] {
-  return (payloadItems(row) ?? []).filter(isSecretMetadata);
-}
-
-function isSecretMetadata(value: unknown): value is SecretMetadata {
-  if (typeof value !== "object" || value === null) return false;
-  const v = value as Record<string, unknown>;
-  return typeof v.slug === "string" && typeof v.ref === "string";
 }
