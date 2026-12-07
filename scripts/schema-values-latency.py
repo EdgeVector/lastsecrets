@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Hosted-CI latency for the actual CLI. Each app version runs on its own fresh `lastdb dev` node.
 
-Old app vs new app: both arms run the same latest lastdb nightly. Each arm is one `lastdb dev` session
+Old app vs new app: both arms run the same released LastDB (the newest stable in CI). Each arm is one `lastdb dev` session
 (one node holds one version of an app). The script reaches a node only through the `lastdb` command and
 the SDK (scripts/ci-node.ts): it builds no socket path and calls no raw route.
 """
@@ -447,7 +447,7 @@ def arm(args, label, pair):
             for operation in OPERATIONS), "The CLI observations do not match every timed sample")
         result = {"label":label,"pair":pair,"samples_ms":samples,"seed_records":args.records,"value_bytes":4096,
                   "remaining":len(expected),"unchanged_seed_records":len(before) - 1,"repeat_setup":candidate,
-                  "nightly_revision":args.nightly_revision,"nightly_tag":args.nightly_tag,
+                  "lastdb_channel":args.lastdb_channel,"lastdb_revision":args.lastdb_revision,"lastdb_tag":args.lastdb_tag,
                   "node_build":home["build"],"api_version":home["api_version"],"fresh_home":True,
                   "reopen":True,"batch_delete":True,"disk":node.disk_breakdown(),
                   "cli_observations": {"count":len(observations),"sha256":hashlib.sha256(
@@ -462,7 +462,7 @@ def render(args, summary):
     observed = sorted({(item["node_build"], item["api_version"]) for item in summary["arms"]}, key=str)
     lines = ["## LastSecrets fresh-home CLI latency", "",
              f"Before app `{args.baseline_revision}` and after app `{args.candidate_revision}` "
-             f"both run on `{args.nightly_tag}` (`{args.nightly_revision}`), each on its own `lastdb dev` node.",
+             f"both run on LastDB {args.lastdb_channel} `{args.lastdb_tag}` (`{args.lastdb_revision}`), each on its own `lastdb dev` node.",
              "The comparison measures the app change only.",
              "Observed node build and API: " + ", ".join(f"{build} / API {api}" for build, api in observed) + ".",
              f"Two balanced AB/BA pairs use {args.records} seed records and 4096 bytes per value, plus equal timed creates.",
@@ -503,7 +503,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("baseline", "candidate", "baseline-source", "candidate-source", "output"):
         parser.add_argument("--" + name, type=Path, required=name == "output")
-    for name in ("baseline-revision", "candidate-revision", "nightly-revision", "nightly-tag"):
+    for name in ("baseline-revision", "candidate-revision", "lastdb-channel", "lastdb-revision", "lastdb-tag"):
         parser.add_argument("--" + name)
     parser.add_argument("--records", type=int, default=64)
     parser.add_argument("--audit-only", action="store_true")
@@ -516,12 +516,14 @@ def main():
         audit_output(args.output, args.records)
         return
     require(all(getattr(args, name) for name in ("baseline", "candidate", "baseline_source", "candidate_source",
-                "baseline_revision", "candidate_revision", "nightly_revision", "nightly_tag")),
+                "baseline_revision", "candidate_revision", "lastdb_channel", "lastdb_revision", "lastdb_tag")),
             "All exact source and program inputs are required")
     require(all(re.fullmatch(r"[a-f0-9]{40}", getattr(args, name)) for name in
-                ("baseline_revision", "candidate_revision", "nightly_revision")), "Exact source revisions are required")
-    require(re.fullmatch(rf"nightly-[0-9]{{8}}-{args.nightly_revision[:9]}", args.nightly_tag),
-            "The nightly tag must name the selected source revision")
+                ("baseline_revision", "candidate_revision", "lastdb_revision")), "Exact source revisions are required")
+    # A nightly tag names its source commit. A stable tag is its version; the lastdb-node action checks it against the manifest.
+    tag_forms = {"stable": r"v[0-9]+\.[0-9]+\.[0-9]+", "nightly": rf"nightly-[0-9]{{8}}-{args.lastdb_revision[:9]}"}
+    require(args.lastdb_channel in tag_forms and re.fullmatch(tag_forms[args.lastdb_channel], args.lastdb_tag),
+            "The LastDB tag must be a release tag of the stated channel")
     require(not args.output.exists() and args.output.parent.resolve().is_relative_to(runner), "A fresh runner output path is required")
     args.output.mkdir(mode=0o700)
     summary = {"complete":False,"sources":{name:str(item) for name,item in vars(args).items()},"arms":[],
