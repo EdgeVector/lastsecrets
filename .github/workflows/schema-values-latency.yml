@@ -12,7 +12,8 @@ concurrency:
   group: lastsecrets-values-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 env:
-  # Both apps run on the latest nightly, each on its own `lastdb dev` node.
+  # Both apps run on the newest stable LastDB, each on its own `lastdb dev` node.
+  # This is a measurement of the app change, so it has no nightly leg.
   # The old app is the PR base, or the previous main on a push. A manual run compares HEAD with itself.
   APP_BEFORE: ${{ github.event.pull_request.base.sha || github.event.before || github.sha }}
   APP_AFTER: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -20,7 +21,7 @@ env:
 jobs:
   compare:
     name: Actual CLI fresh-home latency
-    # LastDB releases only the Apple silicon nightly (EdgeVector/lastdb #1985).
+    # LastDB releases only the Apple silicon build (EdgeVector/lastdb #1985).
     runs-on: macos-15
     timeout-minutes: 10
     steps:
@@ -34,14 +35,14 @@ jobs:
           ref: ${{ env.APP_BEFORE }}
           path: baseline
           persist-credentials: false
-      # The action fetches and verifies the newest nightly and puts `lastdb` on PATH. It starts no node:
-      # each arm gets its node from `lastdb dev up`.
-      - name: Fetch and verify the latest lastdb nightly
+      # The action fetches and verifies the newest stable LastDB (its default channel) and puts `lastdb`
+      # on PATH. It starts no node: each arm gets its node from `lastdb dev up`.
+      - name: Fetch and verify the newest stable LastDB
         id: lastdb
-        uses: EdgeVector/.github/lastdb-node@4f80ca8c3d0af6da9403b8a8743d8eaa94de2267
+        uses: EdgeVector/.github/lastdb-node@4f077922ba4692c03e53a440dffd2ed294f39bf8
         with:
           start: "false"
-      # artifact.py (the measurement archive receipt) matches the nightly source. It does not touch a node.
+      # artifact.py (the measurement archive receipt) matches the source of that release. It does not touch a node.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: EdgeVector/lastdb
@@ -53,17 +54,18 @@ jobs:
           bun-version: '1.3.10'
       - name: Require the actual source revisions
         env:
-          NIGHTLY_TAG: ${{ steps.lastdb.outputs.tag }}
-          NIGHTLY_REVISION: ${{ steps.lastdb.outputs.revision }}
+          LASTDB_CHANNEL: ${{ steps.lastdb.outputs.channel }}
+          LASTDB_TAG: ${{ steps.lastdb.outputs.tag }}
+          LASTDB_REVISION: ${{ steps.lastdb.outputs.revision }}
         shell: bash
         run: |
           set -euo pipefail
           test "$(git -C candidate rev-parse HEAD)" = "$APP_AFTER"
           test "$(git -C baseline rev-parse HEAD)" = "$APP_BEFORE"
-          test "$(git -C lastdb rev-parse HEAD)" = "$NIGHTLY_REVISION"
+          test "$(git -C lastdb rev-parse HEAD)" = "$LASTDB_REVISION"
           mkdir "$RUNNER_TEMP/lastsecrets-revisions"
-          printf 'App before: %s\nApp after: %s\nNightly (both arms): %s at %s\n' \
-            "$APP_BEFORE" "$APP_AFTER" "$NIGHTLY_TAG" "$NIGHTLY_REVISION" \
+          printf 'App before: %s\nApp after: %s\nLastDB %s (both arms): %s at %s\n' \
+            "$APP_BEFORE" "$APP_AFTER" "$LASTDB_CHANNEL" "$LASTDB_TAG" "$LASTDB_REVISION" \
             > "$RUNNER_TEMP/lastsecrets-revisions/revisions.txt"
       - name: Build the two actual CLI releases
         shell: bash
@@ -81,13 +83,14 @@ jobs:
       - name: Compare normal app operations on fresh nodes
         id: operations
         env:
-          NIGHTLY_TAG: ${{ steps.lastdb.outputs.tag }}
-          NIGHTLY_REVISION: ${{ steps.lastdb.outputs.revision }}
+          LASTDB_CHANNEL: ${{ steps.lastdb.outputs.channel }}
+          LASTDB_TAG: ${{ steps.lastdb.outputs.tag }}
+          LASTDB_REVISION: ${{ steps.lastdb.outputs.revision }}
         run: |
           python3 candidate/scripts/schema-values-latency.py \
             --baseline "$RUNNER_TEMP/lastsecrets-binaries/baseline" --baseline-source "$GITHUB_WORKSPACE/baseline" --baseline-revision "$APP_BEFORE" \
             --candidate "$RUNNER_TEMP/lastsecrets-binaries/candidate" --candidate-source "$GITHUB_WORKSPACE/candidate" --candidate-revision "$APP_AFTER" \
-            --nightly-revision "$NIGHTLY_REVISION" --nightly-tag "$NIGHTLY_TAG" --records 64 \
+            --lastdb-channel "$LASTDB_CHANNEL" --lastdb-revision "$LASTDB_REVISION" --lastdb-tag "$LASTDB_TAG" --records 64 \
             --output "$RUNNER_TEMP/lastsecrets-results"
       - name: Delete every node session
         # The script deletes each session itself. This catches a session that a failed step left behind.
@@ -128,7 +131,7 @@ jobs:
           ARTIFACT_SHA256: ${{ steps.measurements.outputs.artifact-digest }}
         run: |
           set -euo pipefail
-          # Nightly artifact.py reads ARTIFACT_ID itself. It no longer takes --metadata.
+          # artifact.py reads ARTIFACT_ID itself. It no longer takes --metadata.
           python3 lastdb/scripts/benchmarks/artifact.py \
             --output "$RUNNER_TEMP/measurement-receipt"
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > "$RUNNER_TEMP/measurement.zip"

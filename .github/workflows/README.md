@@ -5,7 +5,9 @@
 It needs three jobs:
 
 - `gate` runs shell syntax checks, a frozen install, typecheck, and a per-file bun build.
-- `node-proof` starts a node with `lastdb dev up` on macos-15 and installs this checkout on it. It runs the manifest's own
+- `node-proof` runs twice, on the newest stable LastDB release and on the newest nightly. The stable job is the gate.
+  The nightly job is a warning: a failure there does not fail `ci-required` and does not block a merge.
+  Each job starts a node with `lastdb dev up` on macos-15 and installs this checkout on it. It runs the manifest's own
   `install.prepare` and `install.probe` steps in a clean checkout, then the app's own check
   (`scripts/check-on-node.sh`): synthetic secrets written and read back through the app's commands, with the output compared.
   It deletes the session at the end.
@@ -14,7 +16,8 @@ It needs three jobs:
 
 `schema-values-latency.yml` runs the normal LastSecrets CLI on fresh `lastdb dev` nodes.
 It compares the old app (the PR base, or the previous main on a push) with the new app.
-Both arms run the same latest lastdb nightly, downloaded prebuilt and checked against its release checksums.
+Both arms run the same newest stable LastDB release, downloaded prebuilt and checked against its release checksums.
+It is a measurement of the app change, so it has no nightly job.
 Daemon-vs-daemon comparisons belong in lastdb's own benchmark CI.
 Each arm is one `lastdb dev` session with its own fresh home. It installs its own checkout on that node and runs the compiled CLI
 as that installed app, on the app socket. The script reaches a node only through the `lastdb` command and the SDK
