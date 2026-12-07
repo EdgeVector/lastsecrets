@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "description": "LastSecrets: LastDB-backed local secret references with no-index secret values",
   "private": true,
-  "license": "MIT",
+  "license": "Apache-2.0",
   "type": "module",
   "bin": {
     "lastsecrets": "src/cli.ts"
