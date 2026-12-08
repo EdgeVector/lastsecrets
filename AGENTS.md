@@ -48,5 +48,5 @@ Use LastSecrets for all secret writes and reads in this repo.
 - Run `lastsecrets guard [PATH...]` before publishing docs or automation changes
   that mention credentials.
 - If LastSecrets is unavailable, stop before handling raw secret material and ask
-  Tom how to proceed.
+  the operator how to proceed.
 - The tests are deleted (Tom, 2026-10-09). The gate runs shell syntax checks, typecheck, and a per-file bun build.
