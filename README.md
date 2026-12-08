@@ -151,8 +151,8 @@ the plaintext. Brain, Kanban, docs, runbooks, PR bodies, CI configs, and logs
 must persist only `lastsecrets://<slug>` locators.
 
 If LastSecrets is unavailable, stop before handling raw secret material and ask
-Tom how to proceed. Do not fall back to putting credentials in chat, F-Brain,
-F-Kanban, source files, logs, PR descriptions, or CI variables.
+the operator how to proceed. Do not fall back to putting credentials in chat,
+Brain, Kanban, source files, logs, PR descriptions, or CI variables.
 
 Before publishing docs or automation changes that mention credentials, run:
 
