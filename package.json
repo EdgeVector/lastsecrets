@@ -1,6 +1,6 @@
 {
   "name": "lastsecrets",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "LastSecrets: LastDB-backed local secret references with no-index secret values",
   "private": true,
   "license": "Apache-2.0",
