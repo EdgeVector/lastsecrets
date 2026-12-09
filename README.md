@@ -180,7 +180,7 @@ LastDB owns local durability. A restricted install talks to the app socket named
 bun run typecheck
 ```
 
-The tests are deleted (Tom, 2026-10-09). The `gate` job runs the shell syntax checks, the typecheck, and a per-file bun build in `.lastgit/ci.sh`.
+The tests are deleted (Tom, 2026-10-09). The `gate` job runs the shell syntax checks, the typecheck, and a per-file bun build in `scripts/ci.sh`.
 
 ## Canonical field vocabulary
 

@@ -18,7 +18,7 @@ jq -e --arg version "$want_version" '
 }
 
 echo "== shell syntax =="
-for f in .lastgit/*.sh scripts/*.sh; do
+for f in scripts/*.sh; do
   [ -e "$f" ] || continue
   echo "bash -n $f"
   bash -n "$f"

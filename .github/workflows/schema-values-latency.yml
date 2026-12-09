@@ -134,7 +134,22 @@ jobs:
           # artifact.py reads ARTIFACT_ID itself. It no longer takes --metadata.
           python3 lastdb/scripts/benchmarks/artifact.py \
             --output "$RUNNER_TEMP/measurement-receipt"
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > "$RUNNER_TEMP/measurement.zip"
+          err_file="$RUNNER_TEMP/measurement-zip.err"
+          for attempt in 1 2 3 4 5; do
+            if gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > "$RUNNER_TEMP/measurement.zip" 2>"$err_file"; then
+              rm -f "$err_file"
+              break
+            fi
+            cat "$err_file" >&2
+            if [ "$attempt" -eq 5 ] || ! grep -qE 'HTTP (404|429|500|502|503|504)' "$err_file"; then
+              rm -f "$err_file" "$RUNNER_TEMP/measurement.zip"
+              exit 1
+            fi
+            delay=$((attempt * 2))
+            echo "Artifact zip HTTP error (attempt $attempt/5); retrying in ${delay}s" >&2
+            rm -f "$err_file" "$RUNNER_TEMP/measurement.zip"
+            sleep "$delay"
+          done
           printf '%s  %s\n' "${ARTIFACT_SHA256#sha256:}" "$RUNNER_TEMP/measurement.zip" | shasum -a 256 --check
           unzip -t "$RUNNER_TEMP/measurement.zip" > /dev/null
   benchmark-complete:

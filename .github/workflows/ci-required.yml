@@ -1,6 +1,6 @@
 # Gate of record for EdgeVector/lastsecrets (GitHub).
 #
-# `ci-required` is the branch-protection check. It runs .lastgit/ci.sh
+# `ci-required` is the branch-protection check. It runs scripts/ci.sh
 # (shell syntax, frozen install, typecheck, per-file bun build). `node-proof` runs the app on a
 # `lastdb dev` node, and `app-ci-rules` lints the repo against the owner's three app rules.
 #
@@ -203,10 +203,10 @@ jobs:
         with:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-      - name: Merge gate (.lastgit/ci.sh)
+      - name: Merge gate (scripts/ci.sh)
         env:
           NO_COLOR: "1"
-        run: bash .lastgit/ci.sh
+        run: bash scripts/ci.sh
 
   node-proof:
     name: node-proof on LastDB ${{ matrix.lastdb }}
