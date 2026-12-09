@@ -1,6 +1,20 @@
 {
   "app_id": "lastsecrets",
-  "version": "1.0.1",
+  "version": "1.0.2",
+  "skills": {
+    "lastsecrets-find-reference": {
+      "path": "skills/lastsecrets-find-reference/SKILL.md",
+      "description": "Find the correct stored secret by its metadata and return a lastsecrets locator without reading its value."
+    },
+    "lastsecrets-use-value": {
+      "path": "skills/lastsecrets-use-value/SKILL.md",
+      "description": "Use a stored LastSecrets credential at the point of use without exposing plaintext in chat, logs, files, or command arguments."
+    },
+    "lastsecrets-maintain-values": {
+      "path": "skills/lastsecrets-maintain-values/SKILL.md",
+      "description": "Store, rotate, or retire explicitly authorized LastSecrets entries while preserving value-free verification and receipts."
+    }
+  },
   "source": "https://github.com/EdgeVector/lastsecrets.git",
   "audience": "public",
   "metadata": {
