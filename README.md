@@ -1,5 +1,11 @@
 # LastSecrets
 
+**Keep secrets on your Mac in LastDB and use them by reference. Secret values are never indexed.**
+
+A [LastDB](https://lastdb.com) app. LastDB lets you build collaborative apps without running infrastructure.
+
+[All apps](https://lastdb.com/apps) · [Install LastDB](https://lastdb.com/docs/install) · [Build an app](https://lastdb.com/developer)
+
 Release compatibility and version sources: [VERSIONING.md](VERSIONING.md).
 
 LastSecrets 1.0 freezes the existing CLI, JSON, locator and configuration
@@ -71,7 +77,7 @@ Retrieve only when the raw value is needed:
 lastsecrets get schema-r2-dev
 ```
 
-Reference secrets from Brain, Kanban, docs, or scripts with stable refs:
+Reference secrets from Brain, docs, or scripts with stable refs:
 
 ```sh
 lastsecrets ref schema-r2-dev
@@ -147,12 +153,12 @@ It does not revoke a provider credential or delete a remote account.
 Agents must use LastSecrets for writing or retrieving secrets. Raw values are
 accepted only at the point of use: `lastsecrets put ... --value-stdin` stores a
 value, and `lastsecrets get <slug>` retrieves it only for the command that needs
-the plaintext. Brain, Kanban, docs, runbooks, PR bodies, CI configs, and logs
+the plaintext. Brain, docs, runbooks, PR bodies, CI configs, and logs
 must persist only `lastsecrets://<slug>` locators.
 
 If LastSecrets is unavailable, stop before handling raw secret material and ask
 the operator how to proceed. Do not fall back to putting credentials in chat,
-Brain, Kanban, source files, logs, PR descriptions, or CI variables.
+Brain, source files, logs, PR descriptions, or CI variables.
 
 Before publishing docs or automation changes that mention credentials, run:
 
@@ -180,7 +186,7 @@ LastDB owns local durability. A restricted install talks to the app socket named
 bun run typecheck
 ```
 
-The tests are deleted (Tom, 2026-10-09). The `gate` job runs the shell syntax checks, the typecheck, and a per-file bun build in `scripts/ci.sh`.
+This repository has no test suite. The `gate` job runs the shell syntax checks, the typecheck, and a per-file bun build in `scripts/ci.sh`.
 
 ## Canonical field vocabulary
 
@@ -220,3 +226,11 @@ Results with those observations form a separate experiment from earlier runs wit
 The summary also shows create and update tails for each arm. No sample is removed or trimmed.
 Host pressure shows shared load; it does not prove the cause of a request delay.
 Missing counters stay unreported. Raw observations pass the output audit before artifact upload.
+
+## Contributing
+
+Open issues and pull requests in this repository. LastDB's
+[contributing guide](https://github.com/EdgeVector/lastdb/blob/main/CONTRIBUTING.md)
+and [code of conduct](https://github.com/EdgeVector/lastdb/blob/main/CODE_OF_CONDUCT.md)
+apply here too. Ask questions in
+[LastDB Discussions](https://github.com/EdgeVector/lastdb/discussions).
