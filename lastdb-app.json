@@ -1,6 +1,6 @@
 {
   "app_id": "lastsecrets",
-  "version": "1.0.2",
+  "version": "2.0.0",
   "skills": {
     "lastsecrets-find-reference": {
       "path": "skills/lastsecrets-find-reference/SKILL.md",
@@ -91,40 +91,6 @@
           "no_index"
         ]
       },
-      "field_data_classifications": {
-        "secret_locator_slug": {
-          "sensitivity_level": 0,
-          "data_domain": "metadata"
-        },
-        "secret_display_name": {
-          "sensitivity_level": 0,
-          "data_domain": "metadata"
-        },
-        "secret_provider_name": {
-          "sensitivity_level": 0,
-          "data_domain": "metadata"
-        },
-        "secret_usage_description": {
-          "sensitivity_level": 0,
-          "data_domain": "metadata"
-        },
-        "secret_environment_name": {
-          "sensitivity_level": 0,
-          "data_domain": "metadata"
-        },
-        "secret_text_envelope": {
-          "sensitivity_level": 3,
-          "data_domain": "secret"
-        },
-        "secret_created_at": {
-          "sensitivity_level": 0,
-          "data_domain": "metadata"
-        },
-        "secret_updated_at": {
-          "sensitivity_level": 0,
-          "data_domain": "metadata"
-        }
-      },
       "field_versions": {
         "secret_locator_slug": 1,
         "secret_display_name": 1,
@@ -164,20 +130,6 @@
         "secret_metadata_updated_at": "the RFC 3339 instant when a secret metadata list was last updated"
       },
       "field_classifications": {},
-      "field_data_classifications": {
-        "secret_metadata_bucket_key": {
-          "sensitivity_level": 0,
-          "data_domain": "metadata"
-        },
-        "secret_metadata_list_json": {
-          "sensitivity_level": 0,
-          "data_domain": "metadata"
-        },
-        "secret_metadata_updated_at": {
-          "sensitivity_level": 0,
-          "data_domain": "metadata"
-        }
-      },
       "field_versions": {
         "secret_metadata_bucket_key": 1,
         "secret_metadata_list_json": 1,
@@ -224,5 +176,6 @@
       "lastsecrets/LastSecretIndex"
     ],
     "extensions": []
-  }
+  },
+  "app_api_version": 2
 }

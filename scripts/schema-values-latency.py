@@ -143,7 +143,7 @@ def snapshot(node, config, expected, absent=()):
     aliases, record_schema, summary = schemas(config)
     requests = [(record_schema, key, SECRET_FIELDS) for key in expected] + [(summary, key, SUMMARY_FIELDS) for key in SUMMARY_KEYS]
     requests.extend((record_schema, key, SECRET_FIELDS) for key in absent)
-    reads = [{"schema": schema, "key": {"hash": key, "range": None}, "limit": 2} for schema, key, _ in requests]
+    reads = [{"schema": schema, "key": {"hash": key}, "limit": 2} for schema, key, _ in requests]
     records, members = {}, {}
     for start in range(0, len(reads), 64):
         for offset, item in enumerate(read_records(node, reads[start:start + 64])):
@@ -189,7 +189,7 @@ def move_to_root(node, config, slugs):
     """
     aliases, _, summary = schemas(config)
     name = lambda field: aliases.get(summary, {}).get(field, field)
-    reads = [{"schema": summary, "key": {"hash": key, "range": None}, "limit": 2} for key in SUMMARY_KEYS]
+    reads = [{"schema": summary, "key": {"hash": key}, "limit": 2} for key in SUMMARY_KEYS]
     results = read_records(node, reads)
     rows, revisions = {}, {}
     for key, item in zip(SUMMARY_KEYS, results):
@@ -204,7 +204,7 @@ def move_to_root(node, config, slugs):
     def mutation(key, mutation_type, entries):
         fields = {name("key"): key, name("updated_at"): now,
                   name("payload_json"): json.dumps(entries, separators=(",", ":"))}
-        base = {"schema": summary, "key": {"hash": key, "range": None}}
+        base = {"schema": summary, "key": {"hash": key}}
         revision = revisions.get(key)
         require(mutation_type == "create" or isinstance(revision, str), "The root move lacks a record revision")
         return {**base, "op": "create" if mutation_type == "create" else "replace", "record": fields,

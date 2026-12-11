@@ -1,9 +1,10 @@
 import {
   AppApiError,
   connect,
+  ContractMismatchError,
   type LastDbClient as SdkClient,
+  SplitCallError,
   TransportError,
-  UnexpectedResponseError,
   type FieldValues,
   type ReadResult,
   // The SDK reply record is named Record. That name would hide TypeScript's Record.
@@ -70,8 +71,6 @@ export class LastSecretsError extends Error {
   }
 }
 
-/** The app API accepts at most 64 reads in one list. */
-const BATCH_READ_LIMIT = 64;
 // Local Mini is Unix-socket only. DEFAULT_NODE_URL is the loopback marker stored in config.
 const DEFAULT_NODE_URL = "http://127.0.0.1";
 
@@ -96,21 +95,21 @@ export function newLastDbClient(opts: {
     ...installedFieldAliases(),
     ...opts.schemaFieldAliases,
   };
-  // The SDK finds the socket: LASTDB_SOCKET_PATH (the launcher sets the app socket), then the node's own socket
-  // under LASTDB_HOME. It sends X-LastDB-Client from the app id and X-LastDB-App from LASTDB_APP.
-  // The app socket serves no /api/version, so the version check stays off.
-  let opened: Promise<SdkClient> | undefined;
-  const open = (): Promise<SdkClient> => {
-    opened ??= connect({ appId: "lastsecrets", requireApiVersion: 0, timeoutMs: queryTimeoutMs })
-      .catch((err: unknown) => {
-        opened = undefined;
-        throw mapSdkError(err);
-      });
+  // The SDK finds the socket: LASTDB_SOCKET_PATH (the launcher sets the app socket), else owner.sock under
+  // LASTDB_HOME (default ~/.lastdb). It sends X-LastDB-App from LASTDB_APP, retries retryable refusals,
+  // splits a list over the contract limit and checks every request and reply against the contract.
+  let opened: SdkClient | undefined;
+  const open = (): SdkClient => {
+    try {
+      opened ??= connect({ clientName: "lastsecrets", timeoutMs: queryTimeoutMs });
+    } catch (err) {
+      throw mapSdkError(err);
+    }
     return opened;
   };
   const sdk: FieldPlane = fieldAliasPlane({
-    read: async (reads) => (await open()).read(reads),
-    write: async (mutations) => (await open()).write(mutations),
+    read: async (reads) => (await open().read({ reads: [...reads] })).results,
+    write: async (mutations) => open().write({ mutations: [...mutations] }),
   }, fieldProfiles);
 
   const readKeyBatch = async (
@@ -121,11 +120,7 @@ export function newLastDbClient(opts: {
     if (keys.length === 0) return [];
     let results: ReadResult[];
     try {
-      results = await withTimeout(sdk.read(keys.map((key) => ({
-        schema,
-        key: { hash: key, range: null },
-        limit: 2,
-      }))), queryTimeoutMs);
+      results = await sdk.read(keys.map((key) => ({ schema, key: { hash: key }, limit: 2 })));
     } catch (err) {
       if (err instanceof LastSecretsError) throw err;
       throw mapSdkError(err);
@@ -142,24 +137,20 @@ export function newLastDbClient(opts: {
     fields: Record<string, unknown>,
     revision?: string,
   ) => {
-    const key = { hash, range: null };
+    const key = { hash };
     const record = fields as FieldValues;
     const mutation: WriteItem = revision === undefined
       ? { op: "create", schema, key, record }
       : { op: "replace", schema, key, revision, record };
     let written;
     try {
-      written = await withTimeout(sdk.write([mutation]), queryTimeoutMs);
+      written = await sdk.write([mutation]);
     } catch (err) {
       throw mapSdkError(err);
     }
     // A node whose key may only propose answers `pending`: the record has not changed yet.
     if (written.status !== "applied") {
       throw new LastSecretsError("record_write_pending", "LastDB took the write as a proposal; the record has not changed yet.");
-    }
-    const next = written.revisions[0];
-    if (written.written !== 1 || typeof next !== "string" || next.length === 0) {
-      throw new LastSecretsError("record_write_unconfirmed", "LastDB did not confirm the record write.");
     }
   };
 
@@ -179,12 +170,7 @@ export function newLastDbClient(opts: {
       return (await readKeyBatch(schemaHash, [keyHash], fields))[0] ?? null;
     },
     async queryByKeys({ schemaHash, keys, fields }) {
-      const chunks: string[][] = [];
-      for (let start = 0; start < keys.length; start += BATCH_READ_LIMIT) {
-        chunks.push(keys.slice(start, start + BATCH_READ_LIMIT));
-      }
-      const replies = await Promise.all(chunks.map((chunk) => readKeyBatch(schemaHash, chunk, fields)));
-      return replies.flat();
+      return readKeyBatch(schemaHash, [...keys], fields);
     },
   };
 }
@@ -218,10 +204,11 @@ function rowFromRecord(row: SdkRecord, key: string, fields: string[]): QueryRow 
 
 function mapSdkError(err: unknown): Error {
   if (err instanceof LastSecretsError) return err;
+  if (err instanceof SplitCallError) return mapSdkError(err.cause);
   if (err instanceof AppApiError) {
     return new LastSecretsError(
-      err.status === 409 ? "conflict" : `node_http_${err.status}`,
-      `LastDB returned HTTP ${err.status}${err.message ? `: ${redactKnownSecretWords(err.message)}` : ""}`,
+      err.code,
+      `LastDB refused the request (HTTP ${err.status} ${err.code}): ${redactKnownSecretWords(err.error.message)}`,
       err,
     );
   }
@@ -232,45 +219,13 @@ function mapSdkError(err: unknown): Error {
       err,
     );
   }
-  if (err instanceof UnexpectedResponseError) {
-    return new LastSecretsError(
-      `node_http_${err.status}`,
-      `LastDB data path returned HTTP ${err.status}${safeBodyMessage(err.body)}`,
-      err,
-    );
+  if (err instanceof ContractMismatchError) {
+    // The message names the schema path that failed, never a field value.
+    return new LastSecretsError("contract_mismatch", `LastDB request or reply outside the contract: ${redactKnownSecretWords(err.message)}`, err);
   }
   return err instanceof Error ? err : new Error(String(err));
 }
 
-function safeBodyMessage(body: unknown): string {
-  const message = objectString(body, "message") || objectString(body, "error");
-  return message ? `: ${redactKnownSecretWords(message)}` : "";
-}
-
-function objectString(value: unknown, key: string): string {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return "";
-  const raw = (value as Record<string, unknown>)[key];
-  return typeof raw === "string" ? raw : "";
-}
-
 export function redactKnownSecretWords(value: string): string {
   return value.replace(/(secret_value|value|token|password|credential)=\S+/gi, "$1=<redacted>");
-}
-
-function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const timeoutId = setTimeout(
-      () =>
-        reject(
-          new LastSecretsError(
-            "query_timeout",
-            `LastDB query did not complete within ${timeoutMs}ms`,
-          ),
-        ),
-      timeoutMs,
-    );
-    promise
-      .then(resolve, reject)
-      .finally(() => clearTimeout(timeoutId));
-  });
 }

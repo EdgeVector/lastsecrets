@@ -99,9 +99,9 @@ if (mode === "config") {
     })));
   }
   const { connect } = await import("@lastdb/app-sdk");
-  const client = await connect({ appId: "lastsecrets", requireApiVersion: 0, timeoutMs: 30_000 });
+  const client = connect({ clientName: "lastsecrets", timeoutMs: 30_000 });
   async function readRow(key) {
-    const result = await client.read([{ schema, key: { hash: key, range: null }, limit: 2 }]);
+    const { results: result } = await client.read({ reads: [{ schema, key: { hash: key }, limit: 2 }] });
     const item = result[0];
     if (result.length !== 1 || !item || "error" in item || item.next_cursor !== null || item.records.length > 1) {
       throw new Error("The exact metadata row read is unconfirmed");
@@ -114,8 +114,8 @@ if (mode === "config") {
     return row;
   }
   async function mutate(item) {
-    const reply = await client.write([item]);
-    if (reply.status !== "applied" || reply.written !== 1 || reply.revisions.length !== 1 || !reply.revisions[0]) {
+    const reply = await client.write({ mutations: [item] });
+    if (reply.status !== "applied" || reply.written !== 1) {
       throw new Error("The metadata maintenance write has no exact acknowledgement");
     }
     return reply.revisions[0];
@@ -133,7 +133,7 @@ if (mode === "config") {
         [timeField]: new Date().toISOString() };
       entry.edit_write_started = true;
       revision = await mutate({ op: original ? "replace" : "create", schema,
-        key: { hash: key, range: null }, record,
+        key: { hash: key }, record,
         ...(original ? { revision: original.revision } : {}) });
       entry.edited_metadata_sha256 = recordHash((await readRow(key))?.record);
       capture(`${label}: list`, ["list"]);
@@ -151,7 +151,7 @@ if (mode === "config") {
       if (revision) {
         try {
           // Only replace/delete the exact revision this episode wrote. Never overwrite a changed row.
-          await mutate({ op: original ? "replace" : "delete", schema, key: { hash: key, range: null },
+          await mutate({ op: original ? "replace" : "delete", schema, key: { hash: key },
             revision, ...(original ? { record: original.record } : {}) });
           const restored = await readRow(key);
           report.restoration.push({ scope: label, completed: true,

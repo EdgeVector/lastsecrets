@@ -31,19 +31,12 @@ export type SchemaDefinition = {
   field_types: Record<string, FieldType>;
   field_descriptions: Record<string, string>;
   field_classifications: Record<string, string[]>;
-  field_data_classifications: Record<
-    string,
-    { sensitivity_level: number; data_domain: string }
-  >;
 };
 
 export type AddSchemaRequest = {
   schema: SchemaDefinition;
   mutation_mappers: Record<string, string>;
 };
-
-const PUBLIC = { sensitivity_level: 0, data_domain: "metadata" };
-const SECRET = { sensitivity_level: 3, data_domain: "secret" };
 
 export const lastSecretSchema: AddSchemaRequest = {
   schema: {
@@ -91,16 +84,6 @@ export const lastSecretSchema: AddSchemaRequest = {
       environment: ["word"],
       secret_value: ["secret", "no_index"],
     },
-    field_data_classifications: {
-      slug: PUBLIC,
-      label: PUBLIC,
-      provider: PUBLIC,
-      purpose: PUBLIC,
-      environment: PUBLIC,
-      secret_value: SECRET,
-      created_at: PUBLIC,
-      updated_at: PUBLIC,
-    },
   },
   mutation_mappers: {},
 };
@@ -134,11 +117,6 @@ export const lastSecretIndexSchema: AddSchemaRequest = {
       updated_at: "RFC 3339 timestamp of the last index patch",
     },
     field_classifications: {},
-    field_data_classifications: {
-      key: PUBLIC,
-      payload_json: PUBLIC,
-      updated_at: PUBLIC,
-    },
   },
   mutation_mappers: {},
 };
