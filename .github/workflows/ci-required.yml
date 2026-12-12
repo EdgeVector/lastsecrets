@@ -6,9 +6,10 @@
 #
 # Which LastDB (Tom, 2026-12-07): LastDB keeps the app contract and proves it on every build.
 # This app proves itself on a released LastDB, here. `node-proof` runs on the newest stable
-# release: that is the gate. It runs the same commands on the newest nightly as a warning: a
-# failure there does not fail `ci-required`. This app does not build LastDB and has no
-# scheduled run for LastDB changes.
+# release and on the newest nightly. The nightly leg is the gate. Stable lane advisory until
+# a stable LastDB with app API 2 ships; re-require it after that release. A stable failure
+# does not fail `ci-required`. This app does not build LastDB and has no scheduled run for
+# LastDB changes.
 name: ci-required
 
 on:
@@ -37,6 +38,8 @@ permissions:
 jobs:
   stable-upgrade-capture:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.stable_upgrade_capture }}
+    # The capture runs on the newest stable LastDB. Stable lane advisory until a stable LastDB with app API 2 ships; re-require it after that release.
+    continue-on-error: true
     runs-on: macos-15
     timeout-minutes: 15
     env:
@@ -66,6 +69,7 @@ jobs:
         with:
           bun-version: '1.3.10'
       # The manual capture uses the default channel: the newest stable LastDB.
+      # Stable lane advisory until a stable LastDB with app API 2 ships; re-require it after that release.
       - uses: EdgeVector/.github/lastdb-node@4f077922ba4692c03e53a440dffd2ed294f39bf8
         with:
           start: 'false'
@@ -188,6 +192,7 @@ jobs:
         run: |
           cat >> "$GITHUB_STEP_SUMMARY" <<'EOF'
           ## LastSecrets stable upgrade capture
+          Stable lane advisory until a stable LastDB with app API 2 ships; re-require it after that release.
           Exact installed baseline `533ebf2a` and the recorded immutable candidate use one generated node and the same config, without candidate init.
           Review the artifact manually: stable/candidate digests and config must agree, metadata must retain both original records, updated/reopened A digests must agree, B must stay absent, and final deletion and owned cleanup must complete.
           Read maintenance.json manually: the original CLI exit/output facts for present malformed root and bucket, before/after value and metadata digests, revision-fenced restoration, and repeated/neighboring guard token-occurrence counts must support the proposed contract. CI green alone is not acceptance.
@@ -214,8 +219,8 @@ jobs:
       fail-fast: false
       matrix:
         lastdb: [stable, nightly]
-    # The stable LastDB is the gate. The nightly is a warning.
-    continue-on-error: ${{ matrix.lastdb == 'nightly' }}
+    # Nightly is the gate. Stable lane advisory until a stable LastDB with app API 2 ships; re-require it after that release.
+    continue-on-error: ${{ matrix.lastdb == 'stable' }}
     # LastDB ships only an Apple silicon build, so the node runs on macos-15.
     runs-on: macos-15
     timeout-minutes: 10
@@ -261,15 +266,16 @@ jobs:
             echo
             echo "App \`$GITHUB_SHA\` on LastDB $LASTDB_CHANNEL \`$LASTDB_VERSION\` (\`$LASTDB_TAG\` at \`$LASTDB_REVISION\`), a fresh \`lastdb dev\` node."
             echo "The manifest's install steps and the app's own commands ran as the installed app."
+            echo "Nightly is the gate. Stable lane advisory until a stable LastDB with app API 2 ships; re-require it after that release."
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Stop the node and delete its session
         if: always()
         run: lastdb dev down --delete
-      - name: Warn when the nightly breaks this app
-        if: ${{ failure() && matrix.lastdb == 'nightly' }}
+      - name: Warn when the stable lane breaks this app
+        if: ${{ failure() && matrix.lastdb == 'stable' }}
         shell: bash
         run: |
-          echo "::warning title=LastDB nightly::LastSecrets does not pass on the newest LastDB nightly. This does not block. If the stable job passes, report the behavior LastSecrets relies on to EdgeVector/lastdb, so it joins the app contract."
+          echo "::warning title=LastDB stable::LastSecrets does not pass on the newest LastDB stable. Stable lane advisory until a stable LastDB with app API 2 ships; re-require it after that release."
 
   app-ci-rules:
     name: app-ci-rules
@@ -293,6 +299,9 @@ jobs:
     needs: [gate, node-proof, app-ci-rules]
     runs-on: ubuntu-24.04
     steps:
+      # A matrix job with continue-on-error on its stable leg reports success
+      # here when only that leg fails: the nightly leg decides.
+      # Stable lane advisory until a stable LastDB with app API 2 ships; re-require it after that release.
       - name: Every needed job succeeded
         env:
           RESULT: ${{ needs.gate.result }}

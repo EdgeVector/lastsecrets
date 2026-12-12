@@ -13,6 +13,7 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 env:
   # Both apps run on the newest stable LastDB, each on its own `lastdb dev` node.
+  # Stable lane advisory until a stable LastDB with app API 2 ships; re-require it after that release.
   # This is a measurement of the app change, so it has no nightly leg.
   # The old app is the PR base, or the previous main on a push. A manual run compares HEAD with itself.
   APP_BEFORE: ${{ github.event.pull_request.base.sha || github.event.before || github.sha }}
@@ -21,6 +22,8 @@ env:
 jobs:
   compare:
     name: Actual CLI fresh-home latency
+    # Stable lane advisory until a stable LastDB with app API 2 ships; re-require it after that release.
+    continue-on-error: true
     # LastDB releases only the Apple silicon build (EdgeVector/lastdb #1985).
     runs-on: macos-15
     timeout-minutes: 10
@@ -152,9 +155,16 @@ jobs:
           done
           printf '%s  %s\n' "${ARTIFACT_SHA256#sha256:}" "$RUNNER_TEMP/measurement.zip" | shasum -a 256 --check
           unzip -t "$RUNNER_TEMP/measurement.zip" > /dev/null
+      - name: Warn that the stable lane is advisory
+        if: ${{ failure() }}
+        run: |
+          echo "::warning title=LastDB stable::Stable lane advisory until a stable LastDB with app API 2 ships; re-require it after that release."
   benchmark-complete:
     if: ${{ always() }}
     needs: [compare]
+    # continue-on-error on compare reports success when only the stable lane fails.
+    # Stable lane advisory until a stable LastDB with app API 2 ships; re-require it after that release.
+    continue-on-error: true
     runs-on: ubuntu-24.04
     steps:
       - name: Require operations, measurements, and verified output
