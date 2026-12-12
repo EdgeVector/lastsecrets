@@ -211,7 +211,7 @@ Ordinary reads and writes use the saved schema names. They never declare schemas
 ## CI comparison
 
 The CI latency comparison uses the actual CLI. It compares the old app (the PR base) with the new app.
-Both arms run the same newest stable LastDB release. Each arm records the observed home format and API version.
+Both arms run the same newest stable LastDB release. Stable lane advisory until a stable LastDB with app API 2 ships; re-require it after that release. Each arm records the observed home format and API version.
 Each arm creates its own fresh home. No arm changes an old home.
 Two AB/BA pairs start with 64 records and 4096 bytes per value.
 Every operation retains 64 calls per arm.
