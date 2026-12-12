@@ -26,7 +26,7 @@ export type SchemaDefinition = {
   descriptive_name: string;
   purpose_statement: string;
   schema_type: "Hash";
-  record_keys: { primary: { kind: "hash" }; alternates: Record<string, never> };
+  record_keys: { primary: { kind: "hash" } };
   fields: string[];
   field_types: Record<string, FieldType>;
   field_descriptions: Record<string, string>;
@@ -46,7 +46,7 @@ export const lastSecretSchema: AddSchemaRequest = {
     purpose_statement:
       "Local secret record whose raw value is intentionally excluded from automatic search indexes",
     schema_type: "Hash",
-    record_keys: { primary: { kind: "hash" }, alternates: {} },
+    record_keys: { primary: { kind: "hash" } },
     fields: [
       "slug",
       "label",
@@ -104,7 +104,7 @@ export const lastSecretIndexSchema: AddSchemaRequest = {
     purpose_statement:
       "Metadata-only rollup of every LastSecret so list/search never full-scan the secret-bearing schema",
     schema_type: "Hash",
-    record_keys: { primary: { kind: "hash" }, alternates: {} },
+    record_keys: { primary: { kind: "hash" } },
     fields: ["key", "payload_json", "updated_at"],
     field_types: {
       key: "String",
