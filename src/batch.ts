@@ -1,5 +1,5 @@
 import {
-  AppApiError, TransportError,
+  AppApiError, ConflictError, SplitCallError, TransportError,
   type FieldValues, type ReadResult, type WriteItem, type WritePending, type WriteResult,
 } from "@lastdb/app-sdk";
 import type { Config } from "./config.ts";
@@ -14,8 +14,6 @@ export const DELETE_METADATA_FIELDS = lastSecretSchema.schema.fields.filter(
   (field) => field !== "secret_value",
 );
 export const DELETE_SLUG_LIMIT = 63;
-/** The app API accepts at most 64 reads in one list. */
-const NATIVE_KEY_LIMIT = 64;
 /** The slugs, the root index row and at most one bucket row per slug. */
 const DELETE_READ_LIMIT = DELETE_SLUG_LIMIT + 1 + INDEX_BUCKET_COUNT;
 type ObjectRecord = Record<string, unknown>;
@@ -30,7 +28,7 @@ export type BatchMutation = {
   expected: { type: "revision"; revision: string };
 };
 export type AppPlane = {
-  read(reads: readonly { schema: string; key: { hash: string; range: null }; limit: number }[]): Promise<ReadResult[]>;
+  read(reads: readonly { schema: string; key: { hash: string }; limit: number }[]): Promise<ReadResult[]>;
   write(mutations: readonly WriteItem[]): Promise<WriteResult | WritePending>;
 };
 export type NativeBatchClient = {
@@ -74,22 +72,23 @@ export function validateDeleteSlugs(slugs: string[]): void {
   }
 }
 
-/** Uses the app API. No declarations, grants, retries, or raw response bodies. */
+/**
+ * Uses the app API. No declarations, grants, or raw response bodies. The SDK sends a retryable
+ * refusal again (the node changed nothing) and splits a list over the contract limit.
+ */
 export function newNativeBatchClient(plane: AppPlane): NativeBatchClient {
   const refuse = (err: unknown): never => {
     // Never retain an SDK cause. Its body can quote a response.
-    if (err instanceof AppApiError) {
-      throw new DeleteError(err.status === 409 ? "metadata_conflict" : "request_outcome_unconfirmed");
-    }
+    if (err instanceof SplitCallError) return refuse(err.cause);
+    if (err instanceof ConflictError) throw new DeleteError("metadata_conflict");
+    if (err instanceof AppApiError) throw new DeleteError("request_outcome_unconfirmed");
     if (err instanceof TransportError) throw new DeleteError("transport_outcome_unknown");
     throw new DeleteError("request_outcome_unconfirmed");
   };
-  const readChunk = async (reads: ExactRead[]): Promise<(QueryRow | null)[]> => {
+  const readExact = async (reads: ExactRead[]): Promise<(QueryRow | null)[]> => {
     let results: ReadResult[];
     try {
-      results = await plane.read(reads.map((read) => ({
-        schema: read.schema, key: { hash: read.key, range: null }, limit: 2,
-      })));
+      results = await plane.read(reads.map((read) => ({ schema: read.schema, key: { hash: read.key }, limit: 2 })));
     } catch (err) {
       return refuse(err);
     }
@@ -99,12 +98,7 @@ export function newNativeBatchClient(plane: AppPlane): NativeBatchClient {
   return {
     async readKeys(reads) {
       if (reads.length < 1 || reads.length > DELETE_READ_LIMIT) throw new DeleteError("invalid_read_count");
-      // Each chunk fits the app API per-request limit. Chunks run in parallel.
-      const chunks: ExactRead[][] = [];
-      for (let start = 0; start < reads.length; start += NATIVE_KEY_LIMIT) {
-        chunks.push(reads.slice(start, start + NATIVE_KEY_LIMIT));
-      }
-      return (await Promise.all(chunks.map(readChunk))).flat();
+      return readExact(reads);
     },
     async mutate(mutations) {
       let reply: WriteResult | WritePending;
@@ -113,16 +107,14 @@ export function newNativeBatchClient(plane: AppPlane): NativeBatchClient {
       } catch (err) {
         return refuse(err);
       }
-      if (reply.status !== "applied" || reply.written !== mutations.length || reply.revisions.length !== mutations.length ||
-          reply.revisions.some((id) => typeof id !== "string" || id.length === 0)) {
-        throw new DeleteError("mutation_reply_ambiguous");
-      }
+      // A pending proposal has not changed the records. An applied reply is checked against the contract by the SDK.
+      if (reply.status !== "applied" || reply.written !== mutations.length) throw new DeleteError("mutation_reply_ambiguous");
     },
   };
 }
 
 function toAppWrite(item: BatchMutation): WriteItem {
-  const key = { hash: item.key_value.hash, range: null };
+  const key = { hash: item.key_value.hash };
   if (item.mutation_type === "delete") {
     return { op: "delete", schema: item.schema, key, revision: item.expected.revision };
   }

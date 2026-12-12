@@ -56,7 +56,7 @@ Initialize the local LastDB-backed config:
 lastsecrets init
 ```
 
-The socket comes from `@lastdb/app-sdk` (a normal dependency, version in `package.json`): `LASTDB_SOCKET_PATH` (the launcher sets it to the app socket), then `FOLDDB_SOCKET_PATH`, then the node's own socket under `LASTDB_HOME`. The app keeps no socket path of its own and the config stores none.
+The socket comes from `@lastdb/app-sdk` (a normal dependency, version in `package.json`): `LASTDB_SOCKET_PATH` (the launcher sets it to the app socket), then `owner.sock` under `LASTDB_HOME` (default `~/.lastdb`). The app keeps no socket path of its own and the config stores none.
 
 When `LASTDB_APP_DATA` is set, the config file is `$LASTDB_APP_DATA/config.json`. `LASTSECRETS_CONFIG` still wins. Otherwise the config file is `~/.lastsecrets/config.json`.
 

@@ -26,24 +26,17 @@ export type SchemaDefinition = {
   descriptive_name: string;
   purpose_statement: string;
   schema_type: "Hash";
-  record_keys: { primary: { kind: "hash" }; alternates: Record<string, never> };
+  record_keys: { primary: { kind: "hash" } };
   fields: string[];
   field_types: Record<string, FieldType>;
   field_descriptions: Record<string, string>;
   field_classifications: Record<string, string[]>;
-  field_data_classifications: Record<
-    string,
-    { sensitivity_level: number; data_domain: string }
-  >;
 };
 
 export type AddSchemaRequest = {
   schema: SchemaDefinition;
   mutation_mappers: Record<string, string>;
 };
-
-const PUBLIC = { sensitivity_level: 0, data_domain: "metadata" };
-const SECRET = { sensitivity_level: 3, data_domain: "secret" };
 
 export const lastSecretSchema: AddSchemaRequest = {
   schema: {
@@ -53,7 +46,7 @@ export const lastSecretSchema: AddSchemaRequest = {
     purpose_statement:
       "Local secret record whose raw value is intentionally excluded from automatic search indexes",
     schema_type: "Hash",
-    record_keys: { primary: { kind: "hash" }, alternates: {} },
+    record_keys: { primary: { kind: "hash" } },
     fields: [
       "slug",
       "label",
@@ -91,16 +84,6 @@ export const lastSecretSchema: AddSchemaRequest = {
       environment: ["word"],
       secret_value: ["secret", "no_index"],
     },
-    field_data_classifications: {
-      slug: PUBLIC,
-      label: PUBLIC,
-      provider: PUBLIC,
-      purpose: PUBLIC,
-      environment: PUBLIC,
-      secret_value: SECRET,
-      created_at: PUBLIC,
-      updated_at: PUBLIC,
-    },
   },
   mutation_mappers: {},
 };
@@ -121,7 +104,7 @@ export const lastSecretIndexSchema: AddSchemaRequest = {
     purpose_statement:
       "Metadata-only rollup of every LastSecret so list/search never full-scan the secret-bearing schema",
     schema_type: "Hash",
-    record_keys: { primary: { kind: "hash" }, alternates: {} },
+    record_keys: { primary: { kind: "hash" } },
     fields: ["key", "payload_json", "updated_at"],
     field_types: {
       key: "String",
@@ -134,11 +117,6 @@ export const lastSecretIndexSchema: AddSchemaRequest = {
       updated_at: "RFC 3339 timestamp of the last index patch",
     },
     field_classifications: {},
-    field_data_classifications: {
-      key: PUBLIC,
-      payload_json: PUBLIC,
-      updated_at: PUBLIC,
-    },
   },
   mutation_mappers: {},
 };

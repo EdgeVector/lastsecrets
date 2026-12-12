@@ -114,7 +114,7 @@ Configuration selection remains: explicit `--config`, then
 `LASTSECRETS_CONFIG`, then `LASTDB_APP_DATA/config.json`, then
 `~/.lastsecrets/config.json`. A missing selected file does not silently select
 another store. SDK socket discovery is independent: `LASTDB_SOCKET_PATH`, then
-`FOLDDB_SOCKET_PATH`, then the socket under `LASTDB_HOME` or the default home.
+`owner.sock` under `LASTDB_HOME` or the default home (`~/.lastdb`).
 Saved `nodeUrl`/`--node-url` is legacy config metadata, not transport routing.
 Saved field aliases take precedence over installed profiles.
 

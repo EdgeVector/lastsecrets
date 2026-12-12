@@ -13,6 +13,8 @@ const packagePath = fileURLToPath(new URL("../package.json", import.meta.url));
 const manifest = JSON.parse(readFileSync(path, "utf8"));
 const pkg = JSON.parse(readFileSync(packagePath, "utf8"));
 manifest.version = pkg.version;
+// The one app API version LastDB binds; any other value is refused with version_mismatch.
+manifest.app_api_version = 2;
 const schemaNames = [LAST_SECRET_SCHEMA, LAST_SECRET_INDEX_SCHEMA];
 manifest.access = { read: schemaNames, write: [...schemaNames], extensions: [] };
 manifest.schemas = [lastSecretSchema, lastSecretIndexSchema].map(({ schema }) => canonicalSchema(schema));
