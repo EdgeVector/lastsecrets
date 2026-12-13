@@ -134,7 +134,7 @@ release string from `package.json`. Dependency locks and schema/config versions
 are independent. The canonical checker runs in the existing source gate.
 
 Required CI keeps manifest prepare/probe and ordinary app operations on the nightly LastDB.
-Stable lane advisory until a stable LastDB with app API 3 ships; re-require it after that release. The
+Stable lane advisory until a stable LastDB that supports the app API declared in `lastdb-app.json` ships; re-require it after that release. The
 existing opt-in upgrade capture qualifies an immutable candidate against the
 installed 0.3.2 source on the same generated local-relay home, without candidate
 init. Review value digests, metadata/config/schema/alias preservation, updates,
