@@ -141,3 +141,7 @@ init. Review value digests, metadata/config/schema/alias preservation, updates,
 deletion, reopen, metadata refusal, guard privacy and owned cleanup before
 publication. A green capture alone is not a manual comparison or qualification
 of a different source. Evidence remains in CI artifacts, not Git.
+
+## 4.0.0
+
+This release requires LastDB app API 5. Nodes on earlier app APIs must use the previous compatible release.

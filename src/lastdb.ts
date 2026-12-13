@@ -49,7 +49,7 @@ export type LastDbClient = {
     fields: string[];
   }): Promise<QueryRow | null>;
   /**
-   * Exact key reads of one schema through `POST /v1/read`, in key order
+   * Exact key reads of one schema through `POST /app/read`, in key order
    * (null for an absent key). A read the node does not confirm fails the
    * whole call: an unread row must never look like an absent row.
    */
@@ -99,7 +99,7 @@ export function newLastDbClient(opts: {
   // The SDK finds the socket: LASTDB_SOCKET_PATH (the launcher sets the app socket), else owner.sock under
   // LASTDB_HOME (default ~/.lastdb). It sends X-LastDB-App from LASTDB_APP, retries retryable refusals,
   // splits a list over the contract limit and checks every request and reply against the contract.
-  // One app API version, no range: the first request asks the node for its version (GET /v1/version)
+  // One app API version, no range: the first request asks the node for its version (GET /app/version)
   // and a node that serves another one is refused before any read or write is sent to it.
   let opened: Promise<SdkClient> | undefined;
   const open = (): Promise<SdkClient> => {
