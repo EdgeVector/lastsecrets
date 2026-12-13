@@ -374,9 +374,8 @@ def arm(args, label, pair):
         node.start()
         # Record the observed node build and API.
         version = node.version()
-        home = {"build": version["build"], "api_version": version["api_version"]}
+        home = {"build": version["build"], "app_api_version": version["app_api_version"]}
         save(output / "node-version.json", home)
-        require(home["api_version"] >= 40, "The hosted operation requires the API 40 batched record contract")
         require_cloud_off(node, output, "before-setup")
         command(binary, node, config, "init")
         # Individual CLI calls define the latency workload. Verification batches all known keys.
@@ -448,7 +447,7 @@ def arm(args, label, pair):
         result = {"label":label,"pair":pair,"samples_ms":samples,"seed_records":args.records,"value_bytes":4096,
                   "remaining":len(expected),"unchanged_seed_records":len(before) - 1,"repeat_setup":candidate,
                   "lastdb_channel":args.lastdb_channel,"lastdb_revision":args.lastdb_revision,"lastdb_tag":args.lastdb_tag,
-                  "node_build":home["build"],"api_version":home["api_version"],"fresh_home":True,
+                  "node_build":home["build"],"app_api_version":home["app_api_version"],"fresh_home":True,
                   "reopen":True,"batch_delete":True,"disk":node.disk_breakdown(),
                   "cli_observations": {"count":len(observations),"sha256":hashlib.sha256(
                       (output / "cli-observations.jsonl").read_bytes()).hexdigest()}}
@@ -459,12 +458,12 @@ def arm(args, label, pair):
 
 
 def render(args, summary):
-    observed = sorted({(item["node_build"], item["api_version"]) for item in summary["arms"]}, key=str)
+    observed = sorted({(item["node_build"], item["app_api_version"]) for item in summary["arms"]}, key=str)
     lines = ["## LastSecrets fresh-home CLI latency", "",
              f"Before app `{args.baseline_revision}` and after app `{args.candidate_revision}` "
              f"both run on LastDB {args.lastdb_channel} `{args.lastdb_tag}` (`{args.lastdb_revision}`), each on its own `lastdb dev` node.",
              "The comparison measures the app change only.",
-             "Observed node build and API: " + ", ".join(f"{build} / API {api}" for build, api in observed) + ".",
+             "Observed node build and API: " + ", ".join(f"{build} / app API {api}" for build, api in observed) + ".",
              f"Two balanced AB/BA pairs use {args.records} seed records and 4096 bytes per value, plus equal timed creates.",
              f"Each operation retains {args.records} actual CLI samples per arm.",
              "Each arm creates its own fresh node and home, installs its own checkout on it, and runs as that installed app on the app socket. No arm changes an old home.",

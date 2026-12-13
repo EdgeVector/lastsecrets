@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 // CI helper for scripts/schema-values-latency.py. It reaches the node only through the SDK.
-//   ci-node.ts version          the node's API version and build (run on the owner socket)
+//   ci-node.ts version          the node's app API version and build; refuses a node on another app API version
 //   ci-node.ts schemas          the app-owned schemas the node lists, as JSON (run on the owner socket)
 //   ci-node.ts read             stdin: a JSON list of read items; stdout: the SDK results
 //   ci-node.ts write            stdin: a JSON list of mutations; stdout: the SDK write result
@@ -12,8 +12,8 @@ const client = connect({ clientName: "lastsecrets", timeoutMs: 60_000 });
 const stdinJson = async (): Promise<unknown> => JSON.parse(await Bun.stdin.text());
 
 if (op === "version") {
-  const version = await client.version();
-  console.log(JSON.stringify({ api_version: version.api_version, build: version.build }));
+  const version = await client.checkVersion();
+  console.log(JSON.stringify({ app_api_version: version.app_api_version, build: version.build }));
 } else if (op === "schemas") {
   const owned = (await client.listSchemas()).schemas.filter((schema) => schema.owner_app_id === "lastsecrets");
   console.log(JSON.stringify(owned.map((schema) => schema.name).sort()));
