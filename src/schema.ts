@@ -22,7 +22,6 @@ export type FieldType =
 
 export type SchemaDefinition = {
   name: string;
-  owner_app_id: string;
   descriptive_name: string;
   purpose_statement: string;
   schema_type: "Hash";
@@ -41,7 +40,6 @@ export type AddSchemaRequest = {
 export const lastSecretSchema: AddSchemaRequest = {
   schema: {
     name: "LastSecret",
-    owner_app_id: OWNER_APP_ID,
     descriptive_name: "LastSecret",
     purpose_statement:
       "Local secret record whose raw value is intentionally excluded from automatic search indexes",
@@ -99,7 +97,6 @@ export const ALL_SECRETS_INDEX_KEY = "__all__";
 export const lastSecretIndexSchema: AddSchemaRequest = {
   schema: {
     name: "LastSecretIndex",
-    owner_app_id: OWNER_APP_ID,
     descriptive_name: "LastSecretIndex",
     purpose_statement:
       "Metadata-only rollup of every LastSecret so list/search never full-scan the secret-bearing schema",

@@ -2,6 +2,7 @@ import {
   AppApiError,
   connect,
   ContractMismatchError,
+  NodeVersionError,
   type LastDbClient as SdkClient,
   SplitCallError,
   TransportError,
@@ -98,18 +99,24 @@ export function newLastDbClient(opts: {
   // The SDK finds the socket: LASTDB_SOCKET_PATH (the launcher sets the app socket), else owner.sock under
   // LASTDB_HOME (default ~/.lastdb). It sends X-LastDB-App from LASTDB_APP, retries retryable refusals,
   // splits a list over the contract limit and checks every request and reply against the contract.
-  let opened: SdkClient | undefined;
-  const open = (): SdkClient => {
-    try {
-      opened ??= connect({ clientName: "lastsecrets", timeoutMs: queryTimeoutMs });
-    } catch (err) {
-      throw mapSdkError(err);
-    }
+  // One app API version, no range: the first request asks the node for its version (GET /v1/version)
+  // and a node that serves another one is refused before any read or write is sent to it.
+  let opened: Promise<SdkClient> | undefined;
+  const open = (): Promise<SdkClient> => {
+    opened ??= (async () => {
+      try {
+        const client = connect({ clientName: "lastsecrets", timeoutMs: queryTimeoutMs });
+        await client.checkVersion();
+        return client;
+      } catch (err) {
+        throw mapSdkError(err);
+      }
+    })();
     return opened;
   };
   const sdk: FieldPlane = fieldAliasPlane({
-    read: async (reads) => (await open().read({ reads: [...reads] })).results,
-    write: async (mutations) => open().write({ mutations: [...mutations] }),
+    read: async (reads) => (await (await open()).read({ reads: [...reads] })).results,
+    write: async (mutations) => (await open()).write({ mutations: [...mutations] }),
   }, fieldProfiles);
 
   const readKeyBatch = async (
@@ -209,6 +216,14 @@ function mapSdkError(err: unknown): Error {
     return new LastSecretsError(
       err.code,
       `LastDB refused the request (HTTP ${err.status} ${err.code}): ${redactKnownSecretWords(err.error.message)}`,
+      err,
+    );
+  }
+  if (err instanceof NodeVersionError) {
+    return new LastSecretsError(
+      "node_version",
+      `This LastDB node (${err.build}) serves app API ${err.reported}. This LastSecrets release needs app API ${err.expected}. ` +
+        "Run `lastdb app upgrade lastsecrets` to get the LastSecrets release for this LastDB, or update LastDB.",
       err,
     );
   }

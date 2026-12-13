@@ -1,6 +1,6 @@
 {
   "app_id": "lastsecrets",
-  "version": "2.0.1",
+  "version": "3.0.0",
   "skills": {
     "lastsecrets-find-reference": {
       "path": "skills/lastsecrets-find-reference/SKILL.md",
@@ -29,7 +29,6 @@
   "schemas": [
     {
       "name": "LastSecret",
-      "owner_app_id": "lastsecrets",
       "descriptive_name": "LastSecret",
       "purpose_statement": "Local secret record whose raw value is intentionally excluded from automatic search indexes",
       "schema_type": "Hash",
@@ -103,7 +102,6 @@
     },
     {
       "name": "LastSecretIndex",
-      "owner_app_id": "lastsecrets",
       "descriptive_name": "LastSecretIndex",
       "purpose_statement": "Metadata-only rollup of every LastSecret so list/search never full-scan the secret-bearing schema",
       "schema_type": "Hash",
@@ -175,5 +173,5 @@
     ],
     "extensions": []
   },
-  "app_api_version": 2
+  "app_api_version": 3
 }
