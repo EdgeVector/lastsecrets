@@ -5,7 +5,7 @@
     "": {
       "name": "lastsecrets",
       "dependencies": {
-        "@lastdb/app-sdk": "3.0.0",
+        "@lastdb/app-sdk": "5.1.0",
         "@sentry/node": "^10.65.0",
       },
       "devDependencies": {
@@ -23,7 +23,7 @@
 
     "@jridgewell/sourcemap-codec": ["@jridgewell/sourcemap-codec@1.5.5", "", {}, "sha512-cYQ9310grqxueWbl+WuIUIaiUaDcj7WOq5fVhEljNVgRfOUhY9fy2zTvfoqWsnebh8Sl70VScFbICvJnLKB0Og=="],
 
-    "@lastdb/app-sdk": ["@lastdb/app-sdk@3.0.0", "", {}, "sha512-zEDdMSVp+607zVYYGM6NxeTp2AFZYeDNHmcY8hCJ2VZ4EXmtfQpdigR7ZD/kxUYzY0hCZuKXSKyXiTyD4ybUIg=="],
+    "@lastdb/app-sdk": ["@lastdb/app-sdk@5.1.0", "", {}, "sha512-8bULGRaU3LkfpflGsmGOUuyk3XvA81uhy1Jr1wZX0qDZscq+Be0rqGW+ug8yRhRBKsFDn1rDH1utZmj6nYMJwQ=="],
 
     "@opentelemetry/api": ["@opentelemetry/api@1.9.1", "", {}, "sha512-gLyJlPHPZYdAk1JENA9LeHejZe1Ti77/pTeFm/nMXmQH/HFZlcS/O2XJB+L8fkbrNSqhdtlvjBVjxwUYanNH5Q=="],
 

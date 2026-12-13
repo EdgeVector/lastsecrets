@@ -3,6 +3,7 @@
 // A registry app lists every schema, with every field typed (decision A8).
 // The list is the canonical definition. This reads source definitions only.
 // It never contacts a node or Schema Service, and it does not declare schemas.
+import { LASTDB_APP_API_VERSION } from "@lastdb/app-sdk";
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { canonicalSchema } from "../src/canonical-vocabulary.ts";
@@ -14,7 +15,7 @@ const manifest = JSON.parse(readFileSync(path, "utf8"));
 const pkg = JSON.parse(readFileSync(packagePath, "utf8"));
 manifest.version = pkg.version;
 // The one app API version LastDB binds; any other value is refused with version_mismatch.
-manifest.app_api_version = 3;
+manifest.app_api_version = LASTDB_APP_API_VERSION;
 const schemaNames = [LAST_SECRET_SCHEMA, LAST_SECRET_INDEX_SCHEMA];
 manifest.access = { read: schemaNames, write: [...schemaNames], extensions: [] };
 manifest.schemas = [lastSecretSchema, lastSecretIndexSchema].map(({ schema }) => canonicalSchema(schema));
