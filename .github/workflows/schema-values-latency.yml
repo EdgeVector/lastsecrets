@@ -44,6 +44,8 @@ jobs:
         id: lastdb
         uses: EdgeVector/.github/lastdb-node@e22b2966208e1fda42e1cee1a8c5ddff53d5bb6b
         with:
+          channel: stable
+          manifest: candidate/lastdb-app.json
           start: "false"
       # artifact.py (the measurement archive receipt) matches the source of that release. It does not touch a node.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
