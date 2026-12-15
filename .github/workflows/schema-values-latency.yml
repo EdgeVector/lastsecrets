@@ -47,6 +47,10 @@ jobs:
           channel: stable
           manifest: candidate/lastdb-app.json
           start: "false"
+      - name: Put verified LastDB programs on PATH
+        env:
+          LASTDB_BIN: ${{ steps.lastdb.outputs.bin }}
+        run: echo "$LASTDB_BIN" >> "$GITHUB_PATH"
       # artifact.py (the measurement archive receipt) matches the source of that release. It does not touch a node.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
