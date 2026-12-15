@@ -63,6 +63,7 @@ jobs:
           bun-version: '1.3.10'
       - uses: EdgeVector/.github/lastdb-node@e22b2966208e1fda42e1cee1a8c5ddff53d5bb6b
         with:
+          channel: stable
           start: 'false'
       - name: Start one owned session on its local relay
         shell: bash
