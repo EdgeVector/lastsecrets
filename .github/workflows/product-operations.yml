@@ -13,7 +13,7 @@ permissions:
 jobs:
   node-proof:
     name: LastDB product gates
-    uses: EdgeVector/.github/.github/workflows/app-lastdb-gates.yml@d449647f04e8ff727484074a7ec23053bc2d6d7e
+    uses: EdgeVector/.github/.github/workflows/app-lastdb-gates.yml@e3a73e828f3eeea79d84325e860e3db0327c3314
     with:
       command: bash scripts/node-proof-gate.sh
       bun-version: "1.3.10"

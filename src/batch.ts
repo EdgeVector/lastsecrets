@@ -1,5 +1,5 @@
 import {
-  AppApiError, ConflictError, SplitCallError, TransportError,
+  AppApiError, CasConflictError, ConflictError, SplitCallError, TransportError,
   type FieldValues, type ReadResult, type WriteItem, type WritePending, type WriteResult,
 } from "@lastdb/app-sdk";
 import type { Config } from "./config.ts";
@@ -28,7 +28,7 @@ export type BatchMutation = {
   expected: { type: "revision"; revision: string };
 };
 export type AppPlane = {
-  read(reads: readonly { schema: string; key: { hash: string }; limit: number }[]): Promise<ReadResult[]>;
+  read(reads: readonly { kind: "key"; schema: string; key: { hash: string }; limit: number }[]): Promise<ReadResult[]>;
   write(mutations: readonly WriteItem[]): Promise<WriteResult | WritePending>;
 };
 export type NativeBatchClient = {
@@ -74,13 +74,13 @@ export function validateDeleteSlugs(slugs: string[]): void {
 
 /**
  * Uses the app API. No declarations, grants, or raw response bodies. The SDK sends a retryable
- * refusal again (the node changed nothing) and splits a list over the contract limit.
+ * refusal again (the node changed nothing) and splits read lists over the contract limit.
  */
 export function newNativeBatchClient(plane: AppPlane): NativeBatchClient {
   const refuse = (err: unknown): never => {
     // Never retain an SDK cause. Its body can quote a response.
     if (err instanceof SplitCallError) return refuse(err.cause);
-    if (err instanceof ConflictError) throw new DeleteError("metadata_conflict");
+    if (err instanceof ConflictError || err instanceof CasConflictError) throw new DeleteError("metadata_conflict");
     if (err instanceof AppApiError) throw new DeleteError("request_outcome_unconfirmed");
     if (err instanceof TransportError) throw new DeleteError("transport_outcome_unknown");
     throw new DeleteError("request_outcome_unconfirmed");
@@ -88,7 +88,7 @@ export function newNativeBatchClient(plane: AppPlane): NativeBatchClient {
   const readExact = async (reads: ExactRead[]): Promise<(QueryRow | null)[]> => {
     let results: ReadResult[];
     try {
-      results = await plane.read(reads.map((read) => ({ schema: read.schema, key: { hash: read.key }, limit: 2 })));
+      results = await plane.read(reads.map((read) => ({ kind: "key", schema: read.schema, key: { hash: read.key }, limit: 2 })));
     } catch (err) {
       return refuse(err);
     }

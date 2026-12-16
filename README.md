@@ -6,7 +6,8 @@ A [LastDB](https://lastdb.com) app. LastDB lets you build collaborative apps wit
 
 [All apps](https://lastdb.com/apps) · [Install LastDB](https://lastdb.com/docs/install) · [Build an app](https://lastdb.com/developer)
 
-Release compatibility and version sources: [VERSIONING.md](VERSIONING.md).
+LastSecrets 5 requires LastDB app API 6. On app API 5, use LastSecrets 4.
+See [VERSIONING.md](VERSIONING.md) for compatibility and version sources.
 
 LastSecrets 1.0 freezes the existing CLI, JSON, locator and configuration
 contract. Compatible additions and fixes continue in 1.x. Values can rotate
@@ -211,7 +212,7 @@ Ordinary reads and writes use the saved schema names. They never declare schemas
 ## CI comparison
 
 The CI latency comparison uses the actual CLI. It compares the old app (the PR base) with the new app.
-Both arms run the same newest stable LastDB release. Stable lane advisory until a stable LastDB with app API 5 ships; re-require it after that release. Each arm records the observed home format and API version.
+Both arms run the same newest stable LastDB release. Stable lane advisory until a stable LastDB with app API 6 ships; re-require it after that release. Each arm records the observed home format and API version.
 Each arm creates its own fresh home. No arm changes an old home.
 Two AB/BA pairs start with 64 records and 4096 bytes per value.
 Every operation retains 64 calls per arm.

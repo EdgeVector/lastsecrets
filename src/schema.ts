@@ -28,6 +28,7 @@ export type SchemaDefinition = {
   record_keys: { primary: { kind: "hash" } };
   fields: string[];
   field_types: Record<string, FieldType>;
+  field_versions?: Record<string, number>;
   field_descriptions: Record<string, string>;
   field_classifications: Record<string, string[]>;
 };

@@ -1,6 +1,6 @@
 {
   "app_id": "lastsecrets",
-  "version": "4.0.2",
+  "version": "5.0.0",
   "skills": {
     "lastsecrets-find-reference": {
       "path": "skills/lastsecrets-find-reference/SKILL.md",
@@ -31,105 +31,99 @@
       "name": "LastSecret",
       "descriptive_name": "LastSecret",
       "purpose_statement": "Local secret record whose raw value is intentionally excluded from automatic search indexes",
-      "schema_type": "Hash",
       "record_keys": {
         "primary": {
           "kind": "hash"
         }
       },
-      "fields": [
-        "secret_locator_slug",
-        "secret_display_name",
-        "secret_provider_name",
-        "secret_usage_description",
-        "secret_environment_name",
-        "secret_text_envelope",
-        "secret_created_at",
-        "secret_updated_at"
-      ],
-      "field_types": {
-        "secret_locator_slug": "String",
-        "secret_display_name": "String",
-        "secret_provider_name": "String",
-        "secret_usage_description": "String",
-        "secret_environment_name": "String",
-        "secret_text_envelope": {
-          "Object": {
-            "value": "String"
-          }
+      "fields": {
+        "secret_locator_slug": {
+          "type": "string",
+          "description": "the stable slug in a lastsecrets:// secret locator",
+          "version": 1
         },
-        "secret_created_at": "DateTime",
-        "secret_updated_at": "DateTime"
-      },
-      "field_descriptions": {
-        "secret_locator_slug": "the stable slug in a lastsecrets:// secret locator",
-        "secret_display_name": "the non-secret display name of a secret",
-        "secret_provider_name": "the service or system to which a secret belongs",
-        "secret_usage_description": "the non-secret description of the intended use of a secret",
-        "secret_environment_name": "the named environment in which a secret is used",
-        "secret_text_envelope": "a secret text value inside its value envelope; excluded from automatic search",
-        "secret_created_at": "the RFC 3339 instant when a secret record was created",
-        "secret_updated_at": "the RFC 3339 instant when a secret record was last updated"
-      },
-      "field_classifications": {
-        "secret_display_name": [
-          "word"
-        ],
-        "secret_provider_name": [
-          "word"
-        ],
-        "secret_usage_description": [
-          "word"
-        ],
-        "secret_environment_name": [
-          "word"
-        ],
-        "secret_text_envelope": [
-          "secret",
-          "no_index"
-        ]
-      },
-      "field_versions": {
-        "secret_locator_slug": 1,
-        "secret_display_name": 1,
-        "secret_provider_name": 1,
-        "secret_usage_description": 1,
-        "secret_environment_name": 1,
-        "secret_text_envelope": 1,
-        "secret_created_at": 1,
-        "secret_updated_at": 1
+        "secret_display_name": {
+          "type": "string",
+          "description": "the non-secret display name of a secret",
+          "classifications": [
+            "word"
+          ],
+          "version": 1
+        },
+        "secret_provider_name": {
+          "type": "string",
+          "description": "the service or system to which a secret belongs",
+          "classifications": [
+            "word"
+          ],
+          "version": 1
+        },
+        "secret_usage_description": {
+          "type": "string",
+          "description": "the non-secret description of the intended use of a secret",
+          "classifications": [
+            "word"
+          ],
+          "version": 1
+        },
+        "secret_environment_name": {
+          "type": "string",
+          "description": "the named environment in which a secret is used",
+          "classifications": [
+            "word"
+          ],
+          "version": 1
+        },
+        "secret_text_envelope": {
+          "type": {
+            "object": {
+              "value": "string"
+            }
+          },
+          "description": "a secret text value inside its value envelope; excluded from automatic search",
+          "classifications": [
+            "secret",
+            "no_index"
+          ],
+          "version": 1
+        },
+        "secret_created_at": {
+          "type": "date_time",
+          "description": "the RFC 3339 instant when a secret record was created",
+          "version": 1
+        },
+        "secret_updated_at": {
+          "type": "date_time",
+          "description": "the RFC 3339 instant when a secret record was last updated",
+          "version": 1
+        }
       }
     },
     {
       "name": "LastSecretIndex",
       "descriptive_name": "LastSecretIndex",
       "purpose_statement": "Metadata-only rollup of every LastSecret so list/search never full-scan the secret-bearing schema",
-      "schema_type": "Hash",
       "record_keys": {
         "primary": {
           "kind": "hash"
         }
       },
-      "fields": [
-        "secret_metadata_bucket_key",
-        "secret_metadata_list_json",
-        "secret_metadata_updated_at"
-      ],
-      "field_types": {
-        "secret_metadata_bucket_key": "String",
-        "secret_metadata_list_json": "String",
-        "secret_metadata_updated_at": "DateTime"
-      },
-      "field_descriptions": {
-        "secret_metadata_bucket_key": "the exact key of a secret metadata list; __all__ names the complete local list",
-        "secret_metadata_list_json": "a JSON-encoded array of secret metadata records with no secret text values",
-        "secret_metadata_updated_at": "the RFC 3339 instant when a secret metadata list was last updated"
-      },
-      "field_classifications": {},
-      "field_versions": {
-        "secret_metadata_bucket_key": 1,
-        "secret_metadata_list_json": 1,
-        "secret_metadata_updated_at": 1
+      "fields": {
+        "secret_metadata_bucket_key": {
+          "type": "string",
+          "description": "the exact key of a secret metadata list; __all__ names the complete local list",
+          "version": 1
+        },
+        "secret_metadata_list_json": {
+          "type": "string",
+          "description": "a JSON-encoded array of secret metadata records with no secret text values",
+          "version": 1
+        },
+        "secret_metadata_updated_at": {
+          "type": "date_time",
+          "description": "the RFC 3339 instant when a secret metadata list was last updated",
+          "version": 1
+        }
       }
     }
   ],
@@ -141,7 +135,7 @@
           "install",
           "--frozen-lockfile"
         ],
-        "timeout_s": 300
+        "timeout_ms": 300000
       }
     ],
     "links": [
@@ -156,7 +150,7 @@
           "./bin/registry-lastsecrets",
           "schema-json"
         ],
-        "timeout_s": 30
+        "timeout_ms": 30000
       }
     ],
     "post_install": []
@@ -173,5 +167,5 @@
     ],
     "extensions": []
   },
-  "app_api_version": 5
+  "app_api_version": 6
 }

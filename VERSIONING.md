@@ -1,9 +1,9 @@
-# LastSecrets 1.x compatibility contract
+# LastSecrets compatibility contract
 
 LastSecrets 1.0.0 establishes this public contract under the
 [common app versioning policy](https://github.com/EdgeVector/lastdb/blob/main/docs/app-versioning.md).
-Existing supported callers and valid stored data remain compatible throughout
-1.x. Compatible functionality increments MINOR; compatible fixes increment PATCH.
+Within each stable major, compatible functionality increments MINOR and compatible
+fixes increment PATCH.
 A breaking public change requires MAJOR, or a new explicitly selected interface
 that leaves the existing interface available. Registry channels are delivery
 lanes, separate from this compatibility promise.
@@ -145,3 +145,13 @@ of a different source. Evidence remains in CI artifacts, not Git.
 ## 4.0.0
 
 This release requires LastDB app API 5. Nodes on earlier app APIs must use the previous compatible release.
+
+## 5.0.0
+
+LastSecrets 5 requires LastDB app API 6 and uses SDK 7.9.0. It keeps the two
+owned schemas, configuration version, field aliases and metadata buckets.
+Nodes on app API 5 continue to use LastSecrets 4.
+
+The historical upgrade capture still names its original baseline. A node
+that refuses either app cannot establish preservation across that upgrade.
+Review an actual supported upgrade on an isolated home before publication.
