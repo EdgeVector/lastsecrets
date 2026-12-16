@@ -42,7 +42,7 @@ jobs:
       # putting programs on PATH (same as app-lastdb-gates release). Measurement steps run only when compatible.
       - name: Fetch and verify the newest stable LastDB
         id: lastdb
-        uses: EdgeVector/.github/lastdb-node@d449647f04e8ff727484074a7ec23053bc2d6d7e
+        uses: EdgeVector/.github/lastdb-node@e3a73e828f3eeea79d84325e860e3db0327c3314
         with:
           channel: stable
           manifest: candidate/lastdb-app.json

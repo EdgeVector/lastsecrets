@@ -24,7 +24,7 @@ pass+=("LASTDB_HOME=$LASTDB_HOME" "LASTDB_DATA_DIR=$LASTDB_HOME" "LASTDB_SOCKET_
 while IFS= read -r step; do
   argv=()
   while IFS= read -r word; do argv+=("$word"); done < <(jq -r '.argv[]' <<< "$step")
-  limit="$(jq -r '.timeout_ms' <<< "$step")"
+  limit="$(jq -er '(.timeout_ms // (.timeout_s * 1000)) | select(type == "number" and . > 0 and . == floor)' <<< "$step")"
   echo "run-manifest-steps: $phase: ${argv[*]} ($limit ms)"
   started="$SECONDS"
   (cd "$source_dir" && env -i "${pass[@]}" "${argv[@]}" < /dev/null)
