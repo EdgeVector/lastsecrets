@@ -127,11 +127,11 @@ def read_records(node, reads):
     results = node.read(reads)
     require(isinstance(results, list) and len(results) == len(reads), "The known-key read batch is incomplete")
     for read, result in zip(reads, results):
-        require(isinstance(result, dict) and not result.get("error")
+        require(isinstance(result, dict) and result.get("kind") == "records"
                 and isinstance(result.get("records"), list) and "next_cursor" in result and result["next_cursor"] is None
                 and len(result["records"]) <= 1, "An exact known-key read is incomplete or ambiguous")
         for row in result["records"]:
-            require(isinstance(row, dict) and row.get("key") == read["key"]
+            require(isinstance(row, dict) and row.get("key") == {"hash": read["key"]["hash"], "range": None}
                     and isinstance(row.get("record"), dict)
                     and isinstance(row.get("revision"), str) and re.fullmatch(r"[a-f0-9]{64}", row["revision"])
                     and "file" in row and (row["file"] is None or isinstance(row["file"], dict)),
@@ -143,7 +143,7 @@ def snapshot(node, config, expected, absent=()):
     aliases, record_schema, summary = schemas(config)
     requests = [(record_schema, key, SECRET_FIELDS) for key in expected] + [(summary, key, SUMMARY_FIELDS) for key in SUMMARY_KEYS]
     requests.extend((record_schema, key, SECRET_FIELDS) for key in absent)
-    reads = [{"schema": schema, "key": {"hash": key}, "limit": 2} for schema, key, _ in requests]
+    reads = [{"kind": "key", "schema": schema, "key": {"hash": key}, "limit": 2} for schema, key, _ in requests]
     records, members = {}, {}
     for start in range(0, len(reads), 64):
         for offset, item in enumerate(read_records(node, reads[start:start + 64])):
@@ -189,7 +189,7 @@ def move_to_root(node, config, slugs):
     """
     aliases, _, summary = schemas(config)
     name = lambda field: aliases.get(summary, {}).get(field, field)
-    reads = [{"schema": summary, "key": {"hash": key}, "limit": 2} for key in SUMMARY_KEYS]
+    reads = [{"kind": "key", "schema": summary, "key": {"hash": key}, "limit": 2} for key in SUMMARY_KEYS]
     results = read_records(node, reads)
     rows, revisions = {}, {}
     for key, item in zip(SUMMARY_KEYS, results):

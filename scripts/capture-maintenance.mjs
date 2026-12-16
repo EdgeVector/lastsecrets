@@ -101,9 +101,9 @@ if (mode === "config") {
   const { connect } = await import("@lastdb/app-sdk");
   const client = connect({ clientName: "lastsecrets", timeoutMs: 30_000 });
   async function readRow(key) {
-    const { results: result } = await client.read({ reads: [{ schema, key: { hash: key }, limit: 2 }] });
+    const { results: result } = await client.read({ reads: [{ kind: "key", schema, key: { hash: key }, limit: 2 }] });
     const item = result[0];
-    if (result.length !== 1 || !item || "error" in item || item.next_cursor !== null || item.records.length > 1) {
+    if (result.length !== 1 || !item || item.kind !== "records" || item.next_cursor !== null || item.records.length > 1) {
       throw new Error("The exact metadata row read is unconfirmed");
     }
     if (!item.records.length) return null;
