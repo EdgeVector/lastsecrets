@@ -314,6 +314,7 @@ function usage(): string {
     "       lastsecrets delete <slug> [<slug> ...] [--config PATH]",
     "       lastsecrets ref <slug>",
     "       lastsecrets list",
+    "       lastsecrets mcp",
     "       lastsecrets search <term>",
     "       lastsecrets admin-slice",
     "       lastsecrets guard [PATH...]",
@@ -324,7 +325,16 @@ function usage(): string {
   ].join("\n");
 }
 
-if (import.meta.main) {
+// Keep protocol diagnostics and provider failures out of CLI telemetry.
+if (import.meta.main && process.argv[2] === "mcp") {
+  try {
+    const { serve } = await import("./mcp.ts");
+    await serve(process.argv.slice(3));
+  } catch {
+    process.stderr.write("LastSecrets MCP stopped. Check launch policy and app binding.\n");
+    process.exitCode = 1;
+  }
+} else if (import.meta.main) {
   try {
     await initCliSentry();
     const code = await run();

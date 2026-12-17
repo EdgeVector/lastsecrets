@@ -155,3 +155,9 @@ Nodes on app API 5 continue to use LastSecrets 4.
 The historical upgrade capture still names its original baseline. A node
 that refuses either app cannot establish preservation across that upgrade.
 Review an actual supported upgrade on an isolated home before publication.
+
+## 5.1.0
+
+The optional `mcp` command provides metadata discovery and operator-scoped
+DEV bucket operations over stdio. It has no plaintext retrieval operation.
+Existing commands and record formats remain unchanged.
