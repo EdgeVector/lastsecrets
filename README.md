@@ -272,3 +272,27 @@ account token inventory and both local records before doing anything else.
 The managed token name starts with `lastsecrets-dev-`. Revoke any confirmed
 orphan through the provider. Keep the marker until the outcome is reconciled.
 Never use an automatic retry or put a credential in a tool argument.
+
+### One disposable provider check
+
+In a separately approved DEV window, launch the installed command with
+`mcp --r2-check DESTINATION_REF ACCOUNT_ID BUCKET READ_HOST`. This mode
+accepts only a dedicated object credential with the matching bucket metadata
+from the 5.2 issuer. The public read host must be a DNS name whose first
+label ends in `-dev`. Verify bucket isolation, host routing, listing denial
+and cache bypass independently before enabling this mode. Keep the
+configuration in the protected runner. MCP does not grant deployment approval.
+
+Call `secrets_use` with `action` set to `check_r2_dev`. LastSecrets issues
+at most ten requests with no automatic retries. It checks an uncached miss,
+create-only PUT, length and SHA-256 on HEAD, immediate public visibility,
+collision, ETag comparison and stale-write rejection. Signed requests go
+only to the account's R2 S3 endpoint. Public reads carry no authorization.
+One random 64-byte object remains under a unique provider-only key. The
+operation never lists or deletes objects. A local reservation prevents
+another attempt on the same issuing device after a failure or restart.
+
+Inspect `ok`, the failure stage when present, request count and elapsed
+milliseconds. A refusal or incomplete run blocks qualification. This result
+covers the provider only. Admission, device exchange and restore need their
+own verification.

@@ -57,7 +57,7 @@ function session(args: string[]) {
       }
       try {
         const receipt = await invoke(name, input);
-        result = { content: [{ type: "text", text: JSON.stringify(receipt) }], structuredContent: receipt };
+        result = { isError: "ok" in receipt && !receipt.ok, content: [{ type: "text", text: JSON.stringify(receipt) }], structuredContent: receipt };
       } catch {
         // Never serialize a thrown object, request payload, provider response or SDK diagnostic.
         const text = name === "secrets_provision"
