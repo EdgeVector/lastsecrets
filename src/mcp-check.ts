@@ -47,6 +47,27 @@ async function read(url: string, expected?: Buffer) {
   } finally { await reply.body?.cancel(); }
 }
 
+// Require the specific S3 checksum error. An auth, routing or generic
+// bad-request failure provides no evidence of content validation.
+async function requireDigestRefusal(response: Response) {
+  const reader = response.body?.getReader();
+  if (!reader) throw Error();
+  try {
+    if (response.status !== 400) throw Error();
+    const buffer = Buffer.alloc(8192);
+    let n = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (n + value.length > buffer.length) throw Error();
+      buffer.set(value, n);
+      n += value.length;
+    }
+    if (!/<Error(?:\s[^>]*)?>\s*<Code>(?:BadDigest|XAmzContentSHA256Mismatch)<\/Code>/.test(
+      buffer.toString("utf8", 0, n))) throw Error();
+  } finally { await reader.cancel(); }
+}
+
 export async function checkR2(store: Store, scope: Probe) {
   const endpoint = "https://" + scope.account + ".r2.cloudflarestorage.com";
   const client = await signingClient(store, scope, endpoint);
@@ -56,23 +77,25 @@ export async function checkR2(store: Store, scope: Probe) {
   const url = endpoint + "/" + scope.bucket + path;
   const publicUrl = "https://" + scope.host + path;
   const first = randomBytes(64);
-  const second = randomBytes(64);
+  const second = Buffer.from(first);
+  second[0] ^= 1;
   const start = performance.now();
   let requests = 0;
   let stage = "initial_miss";
 
-  async function put(data: Buffer, etag?: string, refuse = false) {
+  async function put(data: Buffer, etag?: string, outcome: "accept" | "collision" | "bad_digest" = "accept") {
     const hash = digest(data);
     requests++;
     const response = await client.fetch(url, {
       method: "PUT", body: new Uint8Array(data), redirect: "error", signal: AbortSignal.timeout(10_000),
       headers: {
-        "x-amz-content-sha256": hash.toString("hex"), "x-amz-checksum-sha256": hash.toString("base64"),
+        "x-amz-content-sha256": hash.toString("hex"), "x-amz-checksum-sha256": (outcome === "bad_digest" ? digest(first) : hash).toString("base64"),
         ...(etag ? { "if-match": etag } : { "if-none-match": "*" }),
       },
     });
+    if (outcome === "bad_digest") return requireDigestRefusal(response);
     await response.body?.cancel();
-    if (response.status !== (refuse ? 412 : 200)) throw Error();
+    if (response.status !== (outcome === "collision" ? 412 : 200)) throw Error();
   }
 
   async function head(data: Buffer) {
@@ -92,6 +115,12 @@ export async function checkR2(store: Store, scope: Probe) {
   const timing = () => ({ requests, elapsedMs: Math.ceil(performance.now() - start) });
   try {
     await observe();
+    stage = "wrong_digest";
+    // Sign the actual second body while supplying the first body's checksum.
+    // Both bodies are exactly 64 bytes. The key must still be absent.
+    await put(second, undefined, "bad_digest");
+    stage = "absent_after_refusal";
+    await observe();
     stage = "create";
     await put(first);
     stage = "initial_head";
@@ -99,18 +128,18 @@ export async function checkR2(store: Store, scope: Probe) {
     stage = "create_visibility";
     await observe(first);
     stage = "create_collision";
-    await put(second, undefined, true);
+    await put(second, undefined, "collision");
     stage = "conditional_update";
     await put(second, tag);
     stage = "update_visibility";
     await observe(second);
     stage = "stale_update";
-    await put(first, tag, true);
+    await put(first, tag, "collision");
     stage = "final_head";
     if (await head(second) === tag) throw Error();
     stage = "final_visibility";
     await observe(second);
-    return { ok: true, ...timing() };
+    return { ok: true, checksumRefusal: true, ...timing() };
   } catch {
     return { ok: false, stage, ...timing() };
   }

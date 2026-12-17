@@ -284,7 +284,8 @@ and cache bypass independently before enabling this mode. Keep the
 configuration in the protected runner. MCP does not grant deployment approval.
 
 Call `secrets_use` with `action` set to `check_r2_dev`. LastSecrets issues
-at most ten requests with no automatic retries. It checks an uncached miss,
+at most twelve requests with no automatic retries. It checks an uncached miss,
+rejection of an equal-length wrong payload and continued absence of the key,
 create-only PUT, length and SHA-256 on HEAD, immediate public visibility,
 collision, ETag comparison and stale-write rejection. Signed requests go
 only to the account's R2 S3 endpoint. Public reads carry no authorization.

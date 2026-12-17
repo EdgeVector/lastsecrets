@@ -167,3 +167,9 @@ Existing commands and record formats remain unchanged.
 Adds the separately selected `--r2-check` mode to the MCP command.
 Newly issued DEV credentials include a bucket-specific purpose so the
 operation can reject unrelated records. Earlier records are unchanged.
+
+## 5.2.1
+
+The provider check requires an explicit checksum refusal for an equal-length
+wrong body and a second miss before creating the object. The bounded check
+uses up to twelve requests. A passing receipt includes `checksumRefusal`.
