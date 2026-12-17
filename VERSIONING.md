@@ -161,3 +161,9 @@ Review an actual supported upgrade on an isolated home before publication.
 The optional `mcp` command provides metadata discovery and operator-scoped
 DEV bucket operations over stdio. It has no plaintext retrieval operation.
 Existing commands and record formats remain unchanged.
+
+## 5.2.0
+
+Adds the separately selected `--r2-check` mode to the MCP command.
+Newly issued DEV credentials include a bucket-specific purpose so the
+operation can reject unrelated records. Earlier records are unchanged.

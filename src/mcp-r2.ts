@@ -11,7 +11,7 @@ import { getSecret, listSecrets, putSecret, SECRET_FIELDS } from "./storage.ts";
 export type R2Policy = {
   account: string; bucket: string; source: string; destination: string; provision: boolean;
 };
-type Store = { client: LastDbClient; config: Config; directory: string };
+export type Store = { client: LastDbClient; config: Config; directory: string };
 type Obj = Record<string, unknown>;
 const group = "Workers R2 Storage Bucket Item Write";
 const idPattern = /^[a-f0-9]{32}$/;
@@ -53,7 +53,7 @@ function provider(account: string, bearer: string) {
 
 // This durable, value-free marker intentionally survives a crash or a lost
 // POST reply. Reconcile in the provider before clearing it manually.
-function reserve(directory: string, resource: string) {
+export function reserve(directory: string, resource: string) {
   const fd = openSync(join(directory, "r2-issue-" + sha256(resource)), "wx", 0o600);
   closeSync(fd);
   const parent = openSync(directory, "r");
@@ -114,7 +114,7 @@ export async function runR2(store: Store, scope: R2Policy, issue: boolean) {
   });
   await putSecret(client, config, {
     slug: destination, label: "R2 DEV object access", environment: "dev",
-    provider: "cloudflare", purpose: "Single bucket object access until " + expires_on, value,
+    provider: "cloudflare", purpose: "Object access for " + bucket + " until " + expires_on, value,
   }, "create");
   const saved = await getSecret(client, config, destination);
   if (saved.slug !== destination || saved.secretValue !== value

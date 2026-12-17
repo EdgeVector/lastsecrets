@@ -22,6 +22,14 @@ function policy(args: string[]): R2Policy | undefined {
   return { source: slug(source), account, bucket, destination: slug(destination), provision: !!opt };
 }
 
+function probePolicy(args: string[]) {
+  const [, ref, account, bucket, host] = args;
+  if (args.length !== 5 || !/^[a-f0-9]{32}$/.test(account)
+      || !/^[a-z0-9][a-z0-9-]{0,58}-dev$/.test(bucket)
+      || host.length > 253 || !/^[a-z0-9][a-z0-9-]*-dev\.(?:[a-z0-9][a-z0-9-]*\.)+[a-z]{2,63}$/.test(host)) throw Error();
+  return { destination: slug(ref), account, bucket, host };
+}
+
 function tool(name: string, description: string, key: string, property: object, external = false, write = false) {
   return {
     name, description,
@@ -42,13 +50,16 @@ function boundStorage() {
 }
 
 export function capabilitiesFor(args: string[]) {
-  const scope = policy(args);
+  const probe = args[0] === "--r2-check" ? probePolicy(args) : undefined;
+  const scope = probe ? undefined : policy(args);
   const tools = [
     tool("secrets_search", "Search metadata for up to 25 matching locators.", "query",
       { type: "string", minLength: 1, maxLength: 128 }),
     tool("secrets_describe", "Check indexed presence and available actions by exact locator.", "ref",
       { type: "string", pattern: "^lastsecrets://[a-z0-9][a-z0-9_-]*$", maxLength: 160 }),
   ];
+  if (probe) tools.push(tool("secrets_use", "Check one disposable DEV object with conditional writes and public reads.",
+    "action", { type: "string", enum: ["check_r2_dev"] }, true, true));
   if (scope) {
     tools.push(tool("secrets_use", "Inspect the configured DEV bucket and object permission group.",
       "action", { type: "string", enum: ["inspect_r2_dev"] }, true));
@@ -72,6 +83,11 @@ export function capabilitiesFor(args: string[]) {
       const indexed = (await listSecrets(client, config)).some(row => row.slug === key);
       return { ref: secretRef(key), indexed, inspectionSource: scope?.source === key,
         provisionDestination: !!scope?.provision && scope.destination === key };
+    }
+    if (probe && name === "secrets_use" && input.action === "check_r2_dev") {
+      const store = boundStorage();
+      const { checkR2 } = await import("./mcp-check.ts");
+      return checkR2(store, probe);
     }
     if (scope && name === "secrets_use" && input.action === "inspect_r2_dev") {
       return runR2(boundStorage(), scope, false);
