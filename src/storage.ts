@@ -114,6 +114,7 @@ export async function putSecret(
   client: LastDbClient,
   config: StorageConfig,
   input: SecretInput,
+  mode: "upsert" | "create" = "upsert",
 ): Promise<SecretMetadata> {
   validateSecretInput(input);
   const indexHash = indexSchemaId(config);
@@ -133,6 +134,7 @@ export async function putSecret(
     }),
   ]);
   const now = new Date().toISOString();
+  if (existing && mode === "create") throw new Error("destination occupied");
   const createdAt = existing ? rowToSecret(existing).createdAt : now;
   const meta = toMetadata({
     slug: input.slug,

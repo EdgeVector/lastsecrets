@@ -235,3 +235,40 @@ Open issues and pull requests in this repository. LastDB's
 and [code of conduct](https://github.com/EdgeVector/lastdb/blob/main/CODE_OF_CONDUCT.md)
 apply here too. Ask questions in
 [LastDB Discussions](https://github.com/EdgeVector/lastdb/discussions).
+
+## Local MCP
+
+Launch the installed command `lastsecrets mcp` over stdio. The default tools
+are `secrets_search` with a nonempty `query` and `secrets_describe` with a
+`ref` such as `lastsecrets://example`. Search returns up to 25 locators.
+Describe reports whether the locator is indexed and its role in this session.
+Neither tool reads a value. Both require the restricted app binding for data
+access. Treat locator names as visible to your MCP client.
+
+### Scoped R2 access
+
+Only a trusted operator should configure the server command. Launch with
+`mcp --r2-dev SOURCE_REF ACCOUNT_ID BUCKET DESTINATION_REF` to also expose
+`secrets_use` with `action` set to `inspect_r2_dev`. Both references must be
+distinct LastSecrets locators. Pick one isolated, default-jurisdiction DEV
+bucket ending in `-dev`. The source must have the Cloudflare account permissions
+to inspect that bucket, its managed domain and token permission groups.
+Inspection checks that managed public access is off. It does not verify
+custom-domain access, cache rules, bucket emptiness or authority to issue tokens.
+
+Only after reviewing the scope, append `--allow-provision` to enable
+`secrets_provision` with `action` set to `provision_r2_dev`. This also requires
+account token listing and creation permissions. The session can request a
+single 24-hour object read/write credential for the selected bucket. LastSecrets
+validates the returned policy and saves the S3 credential under the destination,
+requiring an absent record. Success requires both value and index readback.
+The caller receives a receipt. No tool accepts a URL, headers, shell command,
+value or alternate destination. No tool deploys a binding or changes public access.
+
+Use one issuing device. A durable app-local marker prevents another attempt for
+that bucket, even after an uncertain response. Concurrent issuance on separate
+devices is unsupported. On interruption or refusal, inspect the provider's
+account token inventory and both local records before doing anything else.
+The managed token name starts with `lastsecrets-dev-`. Revoke any confirmed
+orphan through the provider. Keep the marker until the outcome is reconciled.
+Never use an automatic retry or put a credential in a tool argument.
