@@ -6,7 +6,7 @@ It needs three jobs:
 
 - `gate` runs shell syntax checks, a frozen install, typecheck, and a per-file bun build.
 - `node-proof` runs twice, on the newest stable LastDB release and on the newest nightly. The nightly job is the gate.
-  Stable lane advisory until a stable LastDB with app API 6 ships; re-require it after that release.
+  The app also checks Homebrew stable every six hours. A manual stable refresh runs the command again.
   A stable failure does not fail `ci-required` and does not block a merge.
   Each job starts a node with `lastdb dev up` on macos-15 and installs this checkout on it. It runs the manifest's own
   `install.prepare` and `install.probe` steps in a clean checkout, then the app's own check
@@ -18,7 +18,8 @@ It needs three jobs:
 `schema-values-latency.yml` runs the normal LastSecrets CLI on fresh `lastdb dev` nodes.
 It compares the old app (the PR base, or the previous main on a push) with the new app.
 Both arms run the same newest stable LastDB release, downloaded prebuilt and checked against its release checksums.
-Stable lane advisory until a stable LastDB with app API 6 ships; re-require it after that release.
+A compatible release requires both measurements and a verified archive. Timings are advisory.
+If Homebrew does not yet support the manifest API, the workflow reports a wait.
 It is a measurement of the app change, so it has no nightly job.
 Daemon-vs-daemon comparisons belong in lastdb's own benchmark CI.
 Each arm is one `lastdb dev` session with its own fresh home. It installs its own checkout on that node and runs the compiled CLI
