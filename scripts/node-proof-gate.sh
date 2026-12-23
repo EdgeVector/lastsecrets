@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Node proof on a fresh lastdb dev session (Tom, 2026-12-15).
+# Node proof on a fresh lastdb dev session.
 # Expects LASTDB_BIN and related env from app-lastdb-gates.
 set -euo pipefail
 
