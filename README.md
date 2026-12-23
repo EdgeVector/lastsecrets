@@ -33,9 +33,6 @@ cd lastsecrets && bun install && bun link
 lastsecrets init
 ```
 
-Public download surface: `https://github.com/EdgeVector/lastsecrets`. EdgeVector
-contributor review is on GitHub pull requests.
-
 ## Initial Schema
 
 The secret records and metadata summaries use separate schemas that own their values.
@@ -227,14 +224,6 @@ Results with those observations form a separate experiment from earlier runs wit
 The summary also shows create and update tails for each arm. No sample is removed or trimmed.
 Host pressure shows shared load; it does not prove the cause of a request delay.
 Missing counters stay unreported. Raw observations pass the output audit before artifact upload.
-
-## Contributing
-
-Open issues and pull requests in this repository. LastDB's
-[contributing guide](https://github.com/EdgeVector/lastdb/blob/main/CONTRIBUTING.md)
-and [code of conduct](https://github.com/EdgeVector/lastdb/blob/main/CODE_OF_CONDUCT.md)
-apply here too. Ask questions in
-[LastDB Discussions](https://github.com/EdgeVector/lastdb/discussions).
 
 ## Local MCP
 
