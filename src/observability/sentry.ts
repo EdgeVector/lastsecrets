@@ -185,7 +185,7 @@ function redactError(error: unknown): unknown {
 function redactSensitiveText(text: string): string {
   return text
     .replace(/lastsecrets:\/\/[a-z0-9][a-z0-9_-]*/gi, "lastsecrets://[redacted]")
-    .replace(/\b[A-Za-z0-9_]*secret[A-Za-z0-9_-]*\b/g, "[redacted-secret]")
-    .replace(/\b[A-Za-z0-9_]*token[A-Za-z0-9_-]*\b/g, "[redacted-token]")
-    .replace(/\b[A-Za-z0-9_]*key[A-Za-z0-9_-]*\b/g, "[redacted-key]");
+    .replace(/\b[A-Za-z0-9_]*secret[A-Za-z0-9_-]*\b/gi, "[redacted-secret]")
+    .replace(/\b[A-Za-z0-9_]*token[A-Za-z0-9_-]*\b/gi, "[redacted-token]")
+    .replace(/\b[A-Za-z0-9_]*key[A-Za-z0-9_-]*\b/gi, "[redacted-key]");
 }
