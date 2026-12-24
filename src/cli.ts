@@ -22,6 +22,7 @@ import {
   searchSecrets,
 } from "./storage.ts";
 import { guardPaths, renderGuardReport } from "./guard.ts";
+import { commandUsage, isHelpFlag, usage } from "./usage.ts";
 import { buildListJson, filterSecrets, parseListArgs } from "./list.ts";
 import { parseExecArgs, resolveExecEnv, runWithEnv } from "./exec.ts";
 
@@ -48,6 +49,18 @@ export async function run(
   const [command, arg, ...rest] = argv;
   let deleteCommandStarted = false;
   try {
+    // Help is read only from the first two words, so it never changes an option value
+    // or the arguments that exec passes to its command.
+    if (command === "help" || isHelpFlag(command) || isHelpFlag(arg)) {
+      const topic = command === "help" ? arg : isHelpFlag(command) ? undefined : command;
+      const text = topic === undefined || isHelpFlag(topic) ? usage() : commandUsage(topic);
+      if (text === null) {
+        io.stderr.write(`${usage()}\n`);
+        return 2;
+      }
+      io.stdout.write(`${text}\n`);
+      return 0;
+    }
     if (command === "schema-json") {
       io.stdout.write(`${JSON.stringify({...lastSecretSchema, schema:canonicalSchema(lastSecretSchema.schema)}, null, 2)}\n`);
       return 0;
@@ -318,30 +331,8 @@ function requireOpt(opts: Options, key: "label" | "provider" | "purpose" | "env"
   return value;
 }
 
-function usage(): string {
-  return [
-    "usage: lastsecrets init [--config PATH] [--node-url URL]",
-    "       lastsecrets schema-json",
-    "       lastsecrets vocabulary-json",
-    "       lastsecrets put <slug> --label TEXT --provider TEXT --purpose TEXT --env TEXT --value-stdin",
-    "       lastsecrets get <slug>",
-    "       lastsecrets exec --env VAR=<slug> [--env VAR=<slug> ...] [--config PATH] -- command [args...]",
-    "       lastsecrets delete <slug> [<slug> ...] [--config PATH]",
-    "       lastsecrets ref <slug>",
-    "       lastsecrets list [--json] [--provider NAME] [--env NAME] [--older-than DAYSd]",
-    "       lastsecrets mcp",
-    "       lastsecrets search <term>",
-    "       lastsecrets admin-slice",
-    "       lastsecrets guard [PATH...]",
-    "",
-    "init     — write the local config with the exact schema names. The installer places the schemas.",
-    "admin-slice — emit metadata-only JSON for the admin delivery path.",
-    "delete   — delete exact local slugs and repair metadata; emit a value-free JSON receipt.",
-  ].join("\n");
-}
-
 // Keep protocol diagnostics and provider failures out of CLI telemetry.
-if (import.meta.main && process.argv[2] === "mcp") {
+if (import.meta.main && process.argv[2] === "mcp" && !isHelpFlag(process.argv[3])) {
   try {
     const { serve } = await import("./mcp.ts");
     await serve(process.argv.slice(3));
