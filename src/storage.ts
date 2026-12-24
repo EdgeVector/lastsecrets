@@ -185,12 +185,12 @@ export async function getSecret(
   });
   if (!row) throw new Error(`secret not found: ${slug}`);
   const secret = rowToSecret(row);
-  // An empty value is not a successful fetch. Callers read stdout and act on the
+  // An empty or whitespace-only value is not a successful fetch. Callers read stdout and act on the
   // exit code, so answering 0 with nothing on stdout tells every caller the
   // secret resolved to the empty string, and no caller can tell that apart from
   // a real empty secret. That reading starved a scheduled runner token and
   // stalled scheduled runs for 3h15m on 2026-09-07.
-  if (secret.secretValue.length === 0) {
+  if (isBlankValue(secret.secretValue)) {
     throw new Error(`secret has no value: ${slug}`);
   }
   return secret;
@@ -303,7 +303,12 @@ function validateSecretInput(input: SecretInput): void {
       throw new Error(`${field} is required`);
     }
   }
-  if (input.value.length === 0) throw new Error("secret value is required");
+  if (isBlankValue(input.value)) throw new Error("secret value is required");
+}
+
+/** True when nothing remains after trimming. The stored text itself is never trimmed. */
+export function isBlankValue(value: string): boolean {
+  return value.trim().length === 0;
 }
 
 function stringField(fields: Record<string, unknown>, key: string): string {
