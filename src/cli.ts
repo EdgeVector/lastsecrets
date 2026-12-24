@@ -22,6 +22,7 @@ import {
   searchSecrets,
 } from "./storage.ts";
 import { guardPaths, renderGuardReport } from "./guard.ts";
+import { buildListJson, filterSecrets, parseListArgs } from "./list.ts";
 
 type Io = {
   stdout: Pick<typeof process.stdout, "write">;
@@ -127,10 +128,14 @@ export async function run(
     }
 
     if (command === "list") {
-      const opts = parseOptions([arg, ...rest].filter((v): v is string => v !== undefined));
-      const secrets = await withStorage(cliDeps, opts.config, (client, config) =>
+      const opts = parseListArgs([arg, ...rest].filter((v): v is string => v !== undefined));
+      const secrets = filterSecrets(await withStorage(cliDeps, opts.config, (client, config) =>
         listSecrets(client, config),
-      );
+      ), opts);
+      if (opts.json) {
+        io.stdout.write(`${JSON.stringify(buildListJson(secrets), null, 2)}\n`);
+        return 0;
+      }
       for (const secret of secrets) {
         io.stdout.write(`${formatMetadata(secret)}\n`);
       }
@@ -313,7 +318,7 @@ function usage(): string {
     "       lastsecrets get <slug>",
     "       lastsecrets delete <slug> [<slug> ...] [--config PATH]",
     "       lastsecrets ref <slug>",
-    "       lastsecrets list",
+    "       lastsecrets list [--json] [--provider NAME] [--env NAME] [--older-than DAYSd]",
     "       lastsecrets mcp",
     "       lastsecrets search <term>",
     "       lastsecrets admin-slice",
