@@ -20,7 +20,13 @@
   "metadata": {
     "display_name": "lastsecrets",
     "description": "LastSecrets: LastDB-backed local secret references with no-index secret values",
-    "homepage_url": "https://github.com/EdgeVector/lastsecrets"
+    "homepage_url": "https://github.com/EdgeVector/lastsecrets",
+    "category": "utilities",
+    "tags": [
+      "credentials",
+      "secrets",
+      "security"
+    ]
   },
   "run": {
     "runtime": "bun",
