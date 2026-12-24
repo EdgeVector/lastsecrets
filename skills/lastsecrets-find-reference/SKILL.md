@@ -5,7 +5,7 @@ description: "Find the correct stored secret by its metadata and return a lastse
 
 # Find reference
 
-Run `lastsecrets search "$term"` or `lastsecrets list`. Verify the intended provider, environment and purpose against the returned metadata. If two entries match, resolve which credential the operation uses.
+Run `lastsecrets search "$term"` or `lastsecrets list`. To narrow a review, `lastsecrets list --json` takes `--provider`, `--env` and `--older-than 90d`. Verify the intended provider, environment and purpose against the returned metadata. If two entries match, resolve which credential the operation uses.
 
 Use `lastsecrets ref "$slug"` to obtain the `lastsecrets://` locator. Persist only that locator in project records, config, documentation, and tool output. The environment label is metadata on a slug. It does not make a separate namespace.
 

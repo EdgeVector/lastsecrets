@@ -75,6 +75,24 @@ Retrieve only when the raw value is needed:
 lastsecrets get schema-r2-dev
 ```
 
+Run a command with values in its environment, without printing them:
+
+```sh
+lastsecrets exec --env CLOUDFLARE_API_TOKEN=schema-r2-dev -- ./deploy.sh
+```
+
+`exec` reads all named slugs in one batch and exits with the command's status.
+Trailing newlines are left out of the variable. The command and its own child
+processes can read the variable, so run only a command you trust with it.
+
+List entries to review, as JSON or filtered:
+
+```sh
+lastsecrets list --json --env dev --older-than 90d
+```
+
+`lastsecrets help` and `lastsecrets <command> --help` print usage.
+
 Reference secrets from Brain, docs, or scripts with stable refs:
 
 ```sh
@@ -82,8 +100,8 @@ lastsecrets ref schema-r2-dev
 ```
 
 `lastsecrets list` and `lastsecrets search <term>` return metadata only and always print `value=<redacted>`.
-Their existing output is unescaped tab-separated text; `admin-slice` provides
-metadata JSON. `get` adds one trailing newline when absent. `--env` labels a
+Their default output is unescaped tab-separated text; `list --json` and
+`admin-slice` provide metadata JSON. `get` adds one trailing newline when absent. `--env` labels a
 secret; it does not create another namespace for the same slug.
 
 Invalid present metadata rows in the requested scope are refused by reads and by `put` before writing
@@ -172,7 +190,7 @@ the value with a LastSecrets record plus locator. It intentionally ignores
 
 ## Threat Model
 
-LastSecrets is a local LastDB client, not a network vault. The first threat boundary is accidental disclosure through developer workflows: logs, errors, search output, test snapshots, and references must not contain raw secret values. The CLI therefore accepts writes only through `--value-stdin`, stores the value in the `secret_value` field, and redacts that field everywhere except `lastsecrets get <slug>`.
+LastSecrets is a local LastDB client, not a network vault. The first threat boundary is accidental disclosure through developer workflows: logs, errors, search output, test snapshots, and references must not contain raw secret values. The CLI therefore accepts writes only through `--value-stdin`, stores the value in the `secret_value` field, and redacts that field everywhere except `lastsecrets get <slug>`. `lastsecrets exec` places values only in the environment of the command it starts.
 
 Metadata is intentionally searchable. Treat `slug`, `label`, `provider`, `purpose`, and `environment` as non-secret review data; do not put credentials, bearer tokens, passwords, or private key material in those fields.
 

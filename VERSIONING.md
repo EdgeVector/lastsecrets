@@ -11,19 +11,20 @@ lanes, separate from this compatibility promise.
 ## Commands, references and output
 
 The documented commands are `init`, `schema-json`, `vocabulary-json`, `ref`,
-`put`, `get`, `delete`, `list`, `search`, `admin-slice` and `guard`. Their existing
+`put`, `get`, `exec`, `delete`, `list`, `search`, `admin-slice`, `guard` and `help`. Their existing
 documented arguments, meanings and stdout/stderr roles remain supported.
 Accidental acceptance of unused arguments is not an interface. The registry
 host supplies installed command/version metadata; the direct source launcher
 does not implement a separate `--version` option.
 
 - `put <slug>` requires `--label`, `--provider`, `--purpose`, `--env` and
-  `--value-stdin`. It stores complete nonempty stdin text without trimming.
+  `--value-stdin`. It stores complete stdin text without trimming, and refuses
+  text that is empty or only whitespace.
   Replacing the same slug preserves `createdAt`, replaces value and supplied
   metadata, and advances `updatedAt`; repeated puts are not an idempotence API.
 - `get <slug>` prints plaintext only on explicit retrieval. It writes stored
-  text and adds one LF if the text did not already end with LF. Missing or empty
-  values fail. This is a text interface; a byte-exact mode would be a separate
+  text and adds one LF if the text did not already end with LF. Missing, empty or
+  whitespace-only values fail. This is a text interface; a byte-exact mode would be a separate
   opt-in interface. Diagnostics go to stderr.
 - Slugs match `[a-z0-9][a-z0-9_-]*`. `ref <slug>` emits
   `lastsecrets://<slug>`. Commands accept bare slugs, not an input URI, and do not
@@ -34,7 +35,13 @@ does not implement a separate `--version` option.
   tab-separated fields, in order: slug, reference, `label=`, `provider=`,
   `purpose=`, `env=`, `value=<redacted>`. Field contents are unescaped and may
   contain tabs/newlines. Existing layout compatibility is retained; new
-  automation should use `admin-slice` JSON. There is no universal `--json` flag.
+  automation should use `list --json` or `admin-slice` JSON. There is no
+  universal `--json` flag.
+- `exec --env VAR=<slug> [--env ...] -- command [args...]` reads all slugs in
+  one batched read and runs the command with each value in its variable, without
+  trailing newlines. It writes no value itself. A missing, blank or NUL-bearing
+  value fails before the command starts. Exit status is the command's, or 128
+  plus the signal number.
 - Metadata commands expose no raw value. Metadata fields are intentionally
   non-secret; callers must not place credentials in them. Search examines
   metadata, not values. Valid root/bucket duplicates retain bucket precedence.
@@ -49,8 +56,8 @@ Successful storage commands return 0; failures return nonzero. Guard returns 0
 when clean and 1 for findings or failure. Unknown command/usage returns 2;
 argument/runtime failures commonly return 1. Preserve these documented meanings.
 Exact help/error prose, JSON whitespace and object-key order are not machine
-parsing interfaces. Subcommand help is not currently uniform; improving it is a
-compatible change rather than freezing an accidental parser error.
+parsing interfaces. `--help`, `-h` and `help` print usage to stdout and exit 0,
+overall and per command.
 
 ## Machine-readable JSON
 
@@ -65,6 +72,12 @@ envelope requires a new major or explicitly selected interface.
 and `updated_at`. No raw value is included. For example, `env` cannot be silently
 renamed to `environment`. Failure uses nonzero exit and stderr, not a JSON
 success envelope.
+
+`list --json` success uses `schema: "lastsecrets.list.v1"`, `total` (number) and
+`secrets` (array). Rows have string fields `slug`, `ref`, `label`, `provider`,
+`purpose`, `env`, `created_at` and `updated_at`. No raw value is included.
+`--provider` and `--env` match exactly; `--older-than 30d` keeps rows last
+updated more than 30 days ago. The filters also apply to the tab layout.
 
 `delete` uses `schema: "lastsecrets.delete.v1"`. Common refusal/operation fields
 are `ok` (boolean), `code` (string), `delete_outcome`, `metadata_cleanup`,
@@ -173,3 +186,9 @@ operation can reject unrelated records. Earlier records are unchanged.
 The provider check requires an explicit checksum refusal for an equal-length
 wrong body and a second miss before creating the object. The bounded check
 uses up to twelve requests. A passing receipt includes `checksumRefusal`.
+
+## 5.3.0
+
+Adds `exec`, `list --json`, the `list` filters and `help`. `put` and `get` refuse
+whitespace-only values. Piped output is no longer cut at 64 KiB. Record formats,
+schemas, configuration and the default tab layout are unchanged.
