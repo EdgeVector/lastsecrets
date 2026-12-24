@@ -123,7 +123,7 @@ export async function putSecret(
   // full bucket refuses the put before any write.
   const [existing, [root, row]] = await Promise.all([
     client.queryByKey({
-      schemaHash: schemaId(config),
+      schemaHash: secretSchemaId(config),
       keyHash: input.slug,
       fields: SECRET_FIELDS,
     }),
@@ -160,9 +160,9 @@ export async function putSecret(
 
   try {
     if (existing) {
-      await client.updateRecord({ schemaHash: schemaId(config), keyHash: input.slug, fields, revision: existing.revision });
+      await client.updateRecord({ schemaHash: secretSchemaId(config), keyHash: input.slug, fields, revision: existing.revision });
     } else {
-      await client.createRecord({ schemaHash: schemaId(config), keyHash: input.slug, fields });
+      await client.createRecord({ schemaHash: secretSchemaId(config), keyHash: input.slug, fields });
     }
   } catch (err) {
     throw redactError(err, input.value);
@@ -179,7 +179,7 @@ export async function getSecret(
 ): Promise<LastSecret> {
   secretRef(slug);
   const row = await client.queryByKey({
-    schemaHash: schemaId(config),
+    schemaHash: secretSchemaId(config),
     keyHash: slug,
     fields: SECRET_FIELDS,
   });
@@ -334,7 +334,7 @@ function redactError(err: unknown, secretValue: string): Error {
   return new Error(redactKnownSecretWords(redacted));
 }
 
-function schemaId(config: Pick<Config, "schemaHash" | "schemaName">): string {
+export function secretSchemaId(config: Pick<Config, "schemaHash" | "schemaName">): string {
   return configuredSchemaName(config.schemaName, config.schemaHash, LAST_SECRET_SCHEMA);
 }
 

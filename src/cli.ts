@@ -23,6 +23,7 @@ import {
 } from "./storage.ts";
 import { guardPaths, renderGuardReport } from "./guard.ts";
 import { buildListJson, filterSecrets, parseListArgs } from "./list.ts";
+import { parseExecArgs, resolveExecEnv, runWithEnv } from "./exec.ts";
 
 type Io = {
   stdout: Pick<typeof process.stdout, "write">;
@@ -125,6 +126,14 @@ export async function run(
       io.stdout.write(secret.secretValue);
       if (!secret.secretValue.endsWith("\n")) io.stdout.write("\n");
       return 0;
+    }
+
+    if (command === "exec") {
+      const request = parseExecArgs([arg, ...rest].filter((v): v is string => v !== undefined));
+      const env = await withStorage(cliDeps, request.config, (client, config) =>
+        resolveExecEnv(client, config, request.bindings),
+      );
+      return await runWithEnv(request.command, env);
     }
 
     if (command === "list") {
@@ -316,6 +325,7 @@ function usage(): string {
     "       lastsecrets vocabulary-json",
     "       lastsecrets put <slug> --label TEXT --provider TEXT --purpose TEXT --env TEXT --value-stdin",
     "       lastsecrets get <slug>",
+    "       lastsecrets exec --env VAR=<slug> [--env VAR=<slug> ...] [--config PATH] -- command [args...]",
     "       lastsecrets delete <slug> [<slug> ...] [--config PATH]",
     "       lastsecrets ref <slug>",
     "       lastsecrets list [--json] [--provider NAME] [--env NAME] [--older-than DAYSd]",
