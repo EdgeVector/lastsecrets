@@ -344,6 +344,8 @@ if (import.meta.main && process.argv[2] === "mcp" && !isHelpFlag(process.argv[3]
   try {
     await initCliSentry();
     const code = await run();
+    // process.exit drops output a pipe has not taken yet (past 64 KiB). Flush first.
+    await new Promise<void>((resolve) => process.stdout.end(() => resolve()));
     process.exit(code);
   } catch (err) {
     await captureSentryException(err, {
