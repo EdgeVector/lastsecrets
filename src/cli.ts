@@ -22,6 +22,9 @@ import {
   searchSecrets,
 } from "./storage.ts";
 import { guardPaths, renderGuardReport } from "./guard.ts";
+import { commandUsage, isHelpFlag, usage } from "./usage.ts";
+import { buildListJson, filterSecrets, parseListArgs } from "./list.ts";
+import { parseExecArgs, resolveExecEnv, runWithEnv } from "./exec.ts";
 
 type Io = {
   stdout: Pick<typeof process.stdout, "write">;
@@ -46,6 +49,18 @@ export async function run(
   const [command, arg, ...rest] = argv;
   let deleteCommandStarted = false;
   try {
+    // Help is read only from the first two words, so it never changes an option value
+    // or the arguments that exec passes to its command.
+    if (command === "help" || isHelpFlag(command) || isHelpFlag(arg)) {
+      const topic = command === "help" ? arg : isHelpFlag(command) ? undefined : command;
+      const text = topic === undefined || isHelpFlag(topic) ? usage() : commandUsage(topic);
+      if (text === null) {
+        io.stderr.write(`${usage()}\n`);
+        return 2;
+      }
+      io.stdout.write(`${text}\n`);
+      return 0;
+    }
     if (command === "schema-json") {
       io.stdout.write(`${JSON.stringify({...lastSecretSchema, schema:canonicalSchema(lastSecretSchema.schema)}, null, 2)}\n`);
       return 0;
@@ -126,11 +141,23 @@ export async function run(
       return 0;
     }
 
-    if (command === "list") {
-      const opts = parseOptions([arg, ...rest].filter((v): v is string => v !== undefined));
-      const secrets = await withStorage(cliDeps, opts.config, (client, config) =>
-        listSecrets(client, config),
+    if (command === "exec") {
+      const request = parseExecArgs([arg, ...rest].filter((v): v is string => v !== undefined));
+      const env = await withStorage(cliDeps, request.config, (client, config) =>
+        resolveExecEnv(client, config, request.bindings),
       );
+      return await runWithEnv(request.command, env);
+    }
+
+    if (command === "list") {
+      const opts = parseListArgs([arg, ...rest].filter((v): v is string => v !== undefined));
+      const secrets = filterSecrets(await withStorage(cliDeps, opts.config, (client, config) =>
+        listSecrets(client, config),
+      ), opts);
+      if (opts.json) {
+        io.stdout.write(`${JSON.stringify(buildListJson(secrets), null, 2)}\n`);
+        return 0;
+      }
       for (const secret of secrets) {
         io.stdout.write(`${formatMetadata(secret)}\n`);
       }
@@ -304,29 +331,8 @@ function requireOpt(opts: Options, key: "label" | "provider" | "purpose" | "env"
   return value;
 }
 
-function usage(): string {
-  return [
-    "usage: lastsecrets init [--config PATH] [--node-url URL]",
-    "       lastsecrets schema-json",
-    "       lastsecrets vocabulary-json",
-    "       lastsecrets put <slug> --label TEXT --provider TEXT --purpose TEXT --env TEXT --value-stdin",
-    "       lastsecrets get <slug>",
-    "       lastsecrets delete <slug> [<slug> ...] [--config PATH]",
-    "       lastsecrets ref <slug>",
-    "       lastsecrets list",
-    "       lastsecrets mcp",
-    "       lastsecrets search <term>",
-    "       lastsecrets admin-slice",
-    "       lastsecrets guard [PATH...]",
-    "",
-    "init     — write the local config with the exact schema names. The installer places the schemas.",
-    "admin-slice — emit metadata-only JSON for the admin delivery path.",
-    "delete   — delete exact local slugs and repair metadata; emit a value-free JSON receipt.",
-  ].join("\n");
-}
-
 // Keep protocol diagnostics and provider failures out of CLI telemetry.
-if (import.meta.main && process.argv[2] === "mcp") {
+if (import.meta.main && process.argv[2] === "mcp" && !isHelpFlag(process.argv[3])) {
   try {
     const { serve } = await import("./mcp.ts");
     await serve(process.argv.slice(3));
@@ -338,6 +344,8 @@ if (import.meta.main && process.argv[2] === "mcp") {
   try {
     await initCliSentry();
     const code = await run();
+    // process.exit drops output a pipe has not taken yet (past 64 KiB). Flush first.
+    await new Promise<void>((resolve) => process.stdout.end(() => resolve()));
     process.exit(code);
   } catch (err) {
     await captureSentryException(err, {

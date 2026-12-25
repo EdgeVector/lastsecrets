@@ -123,7 +123,7 @@ export async function putSecret(
   // full bucket refuses the put before any write.
   const [existing, [root, row]] = await Promise.all([
     client.queryByKey({
-      schemaHash: schemaId(config),
+      schemaHash: secretSchemaId(config),
       keyHash: input.slug,
       fields: SECRET_FIELDS,
     }),
@@ -160,9 +160,9 @@ export async function putSecret(
 
   try {
     if (existing) {
-      await client.updateRecord({ schemaHash: schemaId(config), keyHash: input.slug, fields, revision: existing.revision });
+      await client.updateRecord({ schemaHash: secretSchemaId(config), keyHash: input.slug, fields, revision: existing.revision });
     } else {
-      await client.createRecord({ schemaHash: schemaId(config), keyHash: input.slug, fields });
+      await client.createRecord({ schemaHash: secretSchemaId(config), keyHash: input.slug, fields });
     }
   } catch (err) {
     throw redactError(err, input.value);
@@ -179,18 +179,18 @@ export async function getSecret(
 ): Promise<LastSecret> {
   secretRef(slug);
   const row = await client.queryByKey({
-    schemaHash: schemaId(config),
+    schemaHash: secretSchemaId(config),
     keyHash: slug,
     fields: SECRET_FIELDS,
   });
   if (!row) throw new Error(`secret not found: ${slug}`);
   const secret = rowToSecret(row);
-  // An empty value is not a successful fetch. Callers read stdout and act on the
+  // An empty or whitespace-only value is not a successful fetch. Callers read stdout and act on the
   // exit code, so answering 0 with nothing on stdout tells every caller the
   // secret resolved to the empty string, and no caller can tell that apart from
   // a real empty secret. That reading starved a scheduled runner token and
   // stalled scheduled runs for 3h15m on 2026-09-07.
-  if (secret.secretValue.length === 0) {
+  if (isBlankValue(secret.secretValue)) {
     throw new Error(`secret has no value: ${slug}`);
   }
   return secret;
@@ -303,7 +303,12 @@ function validateSecretInput(input: SecretInput): void {
       throw new Error(`${field} is required`);
     }
   }
-  if (input.value.length === 0) throw new Error("secret value is required");
+  if (isBlankValue(input.value)) throw new Error("secret value is required");
+}
+
+/** True when nothing remains after trimming. The stored text itself is never trimmed. */
+export function isBlankValue(value: string): boolean {
+  return value.trim().length === 0;
 }
 
 function stringField(fields: Record<string, unknown>, key: string): string {
@@ -329,7 +334,7 @@ function redactError(err: unknown, secretValue: string): Error {
   return new Error(redactKnownSecretWords(redacted));
 }
 
-function schemaId(config: Pick<Config, "schemaHash" | "schemaName">): string {
+export function secretSchemaId(config: Pick<Config, "schemaHash" | "schemaName">): string {
   return configuredSchemaName(config.schemaName, config.schemaHash, LAST_SECRET_SCHEMA);
 }
 
