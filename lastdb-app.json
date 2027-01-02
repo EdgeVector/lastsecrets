@@ -1,6 +1,6 @@
 {
   "app_id": "lastsecrets",
-  "version": "5.3.1",
+  "version": "5.3.2",
   "skills": {
     "lastsecrets-find-reference": {
       "path": "skills/lastsecrets-find-reference/SKILL.md",

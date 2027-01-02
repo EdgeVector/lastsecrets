@@ -199,3 +199,9 @@ schemas, configuration and the default tab layout are unchanged.
 literal dash-prefixed paths) and does not report AWS Secrets Manager ARN locators
 or ARN patterns as raw secret assignments. Record formats, schemas, configuration
 and storage behavior are unchanged.
+
+## 5.3.2
+
+`guard` parses AWS Secrets Manager ARN prefixes and values in linear time without
+backtracking and omits attached option values from unsupported-option errors.
+Record formats, schemas, configuration and storage behavior are unchanged.
