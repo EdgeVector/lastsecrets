@@ -325,6 +325,22 @@ function parseDeleteArgs(args: string[]): { slugs: string[]; configPath?: string
   return { slugs, configPath };
 }
 
+function formatUnsupportedGuardOption(item: string): string {
+  if (item.startsWith("--")) {
+    const eqIndex = item.indexOf("=");
+    const flag = eqIndex === -1 ? item : item.slice(0, eqIndex);
+    if (/^--[A-Za-z0-9][A-Za-z0-9-]{0,31}$/.test(flag)) {
+      return `unknown option: ${flag}`;
+    }
+    return "unsupported guard option";
+  }
+  const shortFlag = item.slice(0, 2);
+  if (/^-[A-Za-z0-9]$/.test(shortFlag)) {
+    return `unknown option: ${shortFlag}`;
+  }
+  return "unsupported guard option";
+}
+
 export function parseGuardArgs(args: readonly string[]): string[] {
   const paths: string[] = [];
   let afterEndOfOptions = false;
@@ -335,7 +351,7 @@ export function parseGuardArgs(args: readonly string[]): string[] {
         continue;
       }
       if (item.startsWith("-")) {
-        throw new Error(`unknown option: ${item}`);
+        throw new Error(formatUnsupportedGuardOption(item));
       }
     }
     paths.push(item);

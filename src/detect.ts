@@ -68,11 +68,100 @@ const SECRET_ASSIGNMENT_RE =
 
 // AWS Secrets Manager ARNs (`arn:<partition>:secretsmanager:<region>:<account>:secret:<name>`)
 // are resource identifiers/patterns rather than raw secret values, even though `:secret:`
-// shares the `key:value` shape matched by `SECRET_ASSIGNMENT_RE`.
-const SECRETSMANAGER_ARN_PREFIX_RE =
-  /\barn:(?:\$\{[^\s"'`,;{}]+\}|\([^\s"'`,;()]+\)|[^\s"'`,;:])+:secretsmanager:(?:\$\{[^\s"'`,;{}]+\}|\([^\s"'`,;()]+\)|[^\s"'`,;:])*:(?:\$\{[^\s"'`,;{}]+\}|\([^\s"'`,;()]+\)|[^\s"'`,;:])*:$/i;
-const SECRETSMANAGER_ARN_VALUE_RE =
-  /^\^?arn:(?:\$\{[^\s"'`,;{}]+\}|\([^\s"'`,;()]+\)|[^\s"'`,;:])+:secretsmanager:(?:\$\{[^\s"'`,;{}]+\}|\([^\s"'`,;()]+\)|[^\s"'`,;:])*:(?:\$\{[^\s"'`,;{}]+\}|\([^\s"'`,;()]+\)|[^\s"'`,;:])*:secret:[^\s"'`,;]+$/i;
+// shares the `key:value` shape matched by `SECRET_ASSIGNMENT_RE`. Parse top-level `:`
+// fields in one left-to-right pass so nested regex groups or substitutions never backtrack.
+function splitArnFields(input: string): string[] | null {
+  if (!input || /[\s"'`,;]/.test(input)) return null;
+  const fields: string[] = [];
+  let fieldStart = 0;
+  let inCharClass = false;
+  let braceDepth = 0;
+  let parenDepth = 0;
+
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i]!;
+    if (ch === "\\") {
+      if (i + 1 >= input.length) return null;
+      i++;
+      continue;
+    }
+    if (inCharClass) {
+      if (ch === "]") inCharClass = false;
+      continue;
+    }
+    if (braceDepth > 0) {
+      if (ch === "{") braceDepth++;
+      else if (ch === "}") braceDepth--;
+      continue;
+    }
+    if (ch === "[") {
+      inCharClass = true;
+      continue;
+    }
+    if (ch === "$" && input[i + 1] === "{") {
+      if (input[i + 2] === "}") return null;
+      braceDepth = 1;
+      i++;
+      continue;
+    }
+    if (ch === "(") {
+      parenDepth++;
+      continue;
+    }
+    if (ch === ")") {
+      if (parenDepth === 0) return null;
+      parenDepth--;
+      continue;
+    }
+    if (parenDepth === 0 && ch === ":") {
+      fields.push(input.slice(fieldStart, i));
+      fieldStart = i + 1;
+    }
+  }
+
+  if (inCharClass || braceDepth !== 0 || parenDepth !== 0) return null;
+  fields.push(input.slice(fieldStart));
+  return fields;
+}
+
+function isSecretsManagerArnPrefix(text: string, matchIndex: number): boolean {
+  if (matchIndex < 20 || text[matchIndex - 1] !== ":") return false;
+  const windowStart = Math.max(0, matchIndex - 256);
+  const before = text.slice(windowStart, matchIndex);
+  const relArnIndex = before.toLowerCase().lastIndexOf("arn:");
+  if (relArnIndex === -1) return false;
+  const absArnIndex = windowStart + relArnIndex;
+  if (absArnIndex > 0 && /[A-Za-z0-9_-]/.test(text[absArnIndex - 1]!)) {
+    return false;
+  }
+  const fields = splitArnFields(before.slice(relArnIndex, -1));
+  return (
+    fields !== null &&
+    fields.length === 5 &&
+    fields[0]!.toLowerCase() === "arn" &&
+    fields[1]!.length > 0 &&
+    fields[2]!.toLowerCase() === "secretsmanager"
+  );
+}
+
+function isSecretsManagerArnValue(value: string): boolean {
+  const withoutCaret = value.startsWith("^") ? value.slice(1) : value;
+  const fields = splitArnFields(withoutCaret);
+  if (
+    fields === null ||
+    fields.length < 7 ||
+    fields[0]!.toLowerCase() !== "arn" ||
+    fields[1]!.length === 0 ||
+    fields[2]!.toLowerCase() !== "secretsmanager" ||
+    fields[5]!.toLowerCase() !== "secret"
+  ) {
+    return false;
+  }
+  const resource = fields[6]!;
+  const secretName =
+    fields.length === 7 && resource.endsWith("$") ? resource.slice(0, -1) : resource;
+  return secretName.length > 0;
+}
 
 // Minimum length for a value to be considered a plausible secret at all.
 const MIN_SECRET_LENGTH = 8;
@@ -140,11 +229,11 @@ export function detectSecrets(text: string): Detection[] {
     if (
       key === "secret" &&
       /^secret:[^\s"'`,;]/i.test(a[0]) &&
-      SECRETSMANAGER_ARN_PREFIX_RE.test(text.slice(Math.max(0, a.index - 256), a.index))
+      isSecretsManagerArnPrefix(text, a.index)
     ) {
       continue;
     }
-    if (SECRETSMANAGER_ARN_VALUE_RE.test(value)) {
+    if (isSecretsManagerArnValue(value)) {
       continue;
     }
     // If the value already matched a high-confidence provider pattern at this
