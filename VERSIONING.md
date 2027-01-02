@@ -192,3 +192,10 @@ uses up to twelve requests. A passing receipt includes `checksumRefusal`.
 Adds `exec`, `list --json`, the `list` filters and `help`. `put` and `get` refuse
 whitespace-only values. Piped output is no longer cut at 64 KiB. Record formats,
 schemas, configuration and the default tab layout are unchanged.
+
+## 5.3.1
+
+`guard` rejects unsupported options before scanning paths (supporting `--` before
+literal dash-prefixed paths) and does not report AWS Secrets Manager ARN locators
+or ARN patterns as raw secret assignments. Record formats, schemas, configuration
+and storage behavior are unchanged.

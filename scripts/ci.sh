@@ -26,7 +26,7 @@ for f in scripts/*.sh; do
 done
 
 echo "== dependencies =="
-bun install --frozen-lockfile
+bash scripts/bun-install-frozen.sh
 
 echo "== typecheck / build =="
 bun run typecheck
