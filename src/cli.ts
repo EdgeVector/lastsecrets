@@ -186,7 +186,7 @@ export async function run(
     }
 
     if (command === "guard") {
-      const paths = [arg, ...rest].filter((v): v is string => v !== undefined);
+      const paths = parseGuardArgs([arg, ...rest].filter((v): v is string => v !== undefined));
       const findings = guardPaths(paths);
       io.stdout.write(renderGuardReport(findings));
       return findings.length === 0 ? 0 : 1;
@@ -323,6 +323,24 @@ function parseDeleteArgs(args: string[]): { slugs: string[]; configPath?: string
     }
   }
   return { slugs, configPath };
+}
+
+export function parseGuardArgs(args: readonly string[]): string[] {
+  const paths: string[] = [];
+  let afterEndOfOptions = false;
+  for (const item of args) {
+    if (!afterEndOfOptions) {
+      if (item === "--") {
+        afterEndOfOptions = true;
+        continue;
+      }
+      if (item.startsWith("-")) {
+        throw new Error(`unknown option: ${item}`);
+      }
+    }
+    paths.push(item);
+  }
+  return paths;
 }
 
 function requireOpt(opts: Options, key: "label" | "provider" | "purpose" | "env"): string {

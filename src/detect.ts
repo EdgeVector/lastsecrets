@@ -66,6 +66,14 @@ const HIGH_CONFIDENCE_TOKEN_PATTERNS: { rule: string; re: RegExp }[] = [
 const SECRET_ASSIGNMENT_RE =
   /\b(secret|token|password|passwd|api[_-]?key|access[_-]?key|secret[_-]?key|client[_-]?secret|private[_-]?key|bearer|credential)s?\b\s*[:=]\s*["'`]?([^\s"'`,;]{8,})["'`]?/gi;
 
+// AWS Secrets Manager ARNs (`arn:<partition>:secretsmanager:<region>:<account>:secret:<name>`)
+// are resource identifiers/patterns rather than raw secret values, even though `:secret:`
+// shares the `key:value` shape matched by `SECRET_ASSIGNMENT_RE`.
+const SECRETSMANAGER_ARN_PREFIX_RE =
+  /\barn:(?:\$\{[^\s"'`,;{}]+\}|\([^\s"'`,;()]+\)|[^\s"'`,;:])+:secretsmanager:(?:\$\{[^\s"'`,;{}]+\}|\([^\s"'`,;()]+\)|[^\s"'`,;:])*:(?:\$\{[^\s"'`,;{}]+\}|\([^\s"'`,;()]+\)|[^\s"'`,;:])*:$/i;
+const SECRETSMANAGER_ARN_VALUE_RE =
+  /^\^?arn:(?:\$\{[^\s"'`,;{}]+\}|\([^\s"'`,;()]+\)|[^\s"'`,;:])+:secretsmanager:(?:\$\{[^\s"'`,;{}]+\}|\([^\s"'`,;()]+\)|[^\s"'`,;:])*:(?:\$\{[^\s"'`,;{}]+\}|\([^\s"'`,;()]+\)|[^\s"'`,;:])*:secret:[^\s"'`,;]+$/i;
+
 // Minimum length for a value to be considered a plausible secret at all.
 const MIN_SECRET_LENGTH = 8;
 
@@ -128,6 +136,17 @@ export function detectSecrets(text: string): Detection[] {
   while ((a = SECRET_ASSIGNMENT_RE.exec(text)) !== null) {
     const value = a[2] ?? "";
     if (!value) continue;
+    const key = a[1]!.toLowerCase();
+    if (
+      key === "secret" &&
+      /^secret:[^\s"'`,;]/i.test(a[0]) &&
+      SECRETSMANAGER_ARN_PREFIX_RE.test(text.slice(Math.max(0, a.index - 256), a.index))
+    ) {
+      continue;
+    }
+    if (SECRETSMANAGER_ARN_VALUE_RE.test(value)) {
+      continue;
+    }
     // If the value already matched a high-confidence provider pattern at this
     // spot, skip the weaker assignment detection to avoid double-counting.
     const valueIndex = text.indexOf(value, a.index);
